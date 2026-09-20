@@ -83,6 +83,14 @@ export function AetherMap({
 }: AetherMapProps) {
   const center = CITY_CENTERS[city] || CITY_CENTERS.Kolkata;
 
+  const cartoApiKey = process.env.NEXT_PUBLIC_CARTO_API_KEY;
+  const tileUrl = cartoApiKey
+    ? `https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.png?key=${cartoApiKey}`
+    : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+  const tileAttribution = cartoApiKey
+    ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+    : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+
   return (
     <MapContainer
       center={center}
@@ -91,11 +99,11 @@ export function AetherMap({
       className="rounded-none"
       zoomControl={false}
     >
-      {/* CartoDB Dark Matter tiles — free, no API key, looks premium */}
+      {/* Dark Basemap Tiles: uses CARTO if NEXT_PUBLIC_CARTO_API_KEY set, else dark-filtered OSM without watermark */}
       <TileLayer
-        url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
-        subdomains="abcd"
+        url={tileUrl}
+        attribution={tileAttribution}
+        className={cartoApiKey ? undefined : "dark-mode-map"}
         maxZoom={19}
       />
 

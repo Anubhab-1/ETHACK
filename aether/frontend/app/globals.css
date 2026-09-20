@@ -630,3 +630,9 @@ select.input-field {
   border-top: 1px solid rgba(255,255,255,0.05);
   margin: 0;
 }
+
+/* ── Leaflet Dark Map Tile Filter (No Watermark / No API Key) ──── */
+.dark-mode-map {
+  filter: brightness(0.6) invert(1) contrast(3) hue-rotate(200deg) saturate(0.3) brightness(0.7);
+}
+
