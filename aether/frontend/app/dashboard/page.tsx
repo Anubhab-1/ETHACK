@@ -214,62 +214,68 @@ export default function DashboardPage() {
     const wsUrl = `${wsBase}/api/ws/live?city=${encodeURIComponent(city)}`;
     console.log(`[AETHER WS] Connecting to: ${wsUrl}`);
     
-    let socket: WebSocket;
+    let socket: WebSocket | null = null;
     let reconnectTimeout: NodeJS.Timeout;
+    let retries = 0;
     
     const connect = () => {
-      socket = new WebSocket(wsUrl);
-      
-      socket.onopen = () => {
-        console.log(`[AETHER WS] Subscribed to live telemetry for ${city}`);
-      };
-      
-      socket.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
-          if (data.type === "telemetry_update" && data.readings) {
-            console.log(`[AETHER WS] Received live telemetry tick: ${data.readings.length} stations`);
-            setLiveData(data.readings);
-            
-            // Recompute average AQI
-            const aqis = data.readings.filter((s: any) => s.aqi !== null).map((s: any) => s.aqi as number);
-            if (aqis.length > 0) {
-              setCityAvgAQI(Math.round(aqis.reduce((a: number, b: number) => a + b, 0) / aqis.length));
-            }
-          } else if (data.type === "alert") {
-            console.log(`[AETHER WS] Received live alert:`, data);
-            setWsAlerts((prev) => {
-              const alertId = data.action_id ? `action-${data.action_id}-${data.alert_type}` : `alert-${Date.now()}-${data.alert_type || ""}`;
-              if (prev.some((a) => a.id === alertId)) return prev;
+      try {
+        socket = new WebSocket(wsUrl);
+        
+        socket.onopen = () => {
+          retries = 0;
+          console.log(`[AETHER WS] Subscribed to live telemetry for ${city}`);
+        };
+        
+        socket.onmessage = (event) => {
+          try {
+            const data = JSON.parse(event.data);
+            if (data.type === "telemetry_update" && data.readings) {
+              console.log(`[AETHER WS] Received live telemetry tick: ${data.readings.length} stations`);
+              setLiveData(data.readings);
               
-              const newAlert = {
-                id: alertId,
-                city: data.city || city,
-                stationName: data.station_name || (data.alert_type === "sla_breach" ? `SLA Breach Alert` : `Station Spike`),
-                aqi: data.aqi || 300,
-                category: data.severity || "warning",
-                level: data.severity === "critical" ? "critical" : "danger",
-                message: data.message,
-                timestamp: new Date(),
-                read: false,
-              };
-              return [newAlert, ...prev].slice(0, 50);
-            });
+              // Recompute average AQI
+              const aqis = data.readings.filter((s: any) => s.aqi !== null).map((s: any) => s.aqi as number);
+              if (aqis.length > 0) {
+                setCityAvgAQI(Math.round(aqis.reduce((a: number, b: number) => a + b, 0) / aqis.length));
+              }
+            } else if (data.type === "alert") {
+              console.log(`[AETHER WS] Received live alert:`, data);
+              setWsAlerts((prev) => {
+                const alertId = data.action_id ? `action-${data.action_id}-${data.alert_type}` : `alert-${Date.now()}-${data.alert_type || ""}`;
+                if (prev.some((a) => a.id === alertId)) return prev;
+                
+                const newAlert = {
+                  id: alertId,
+                  city: data.city || city,
+                  stationName: data.station_name || (data.alert_type === "sla_breach" ? `SLA Breach Alert` : `Station Spike`),
+                  aqi: data.aqi || 300,
+                  category: data.severity || "warning",
+                  level: data.severity === "critical" ? "critical" : "danger",
+                  message: data.message,
+                  timestamp: new Date(),
+                  read: false,
+                };
+                return [newAlert, ...prev].slice(0, 50);
+              });
+            }
+          } catch (err) {
+            console.error("[AETHER WS] Error parsing message:", err);
           }
-        } catch (err) {
-          console.error("[AETHER WS] Error parsing message:", err);
-        }
-      };
-      
-      socket.onclose = (event) => {
-        console.log(`[AETHER WS] Connection closed (code: ${event.code}). Retrying in 10s...`);
-        reconnectTimeout = setTimeout(connect, 10000);
-      };
-      
-      socket.onerror = (err) => {
-        console.warn("[AETHER WS] Connection error:", err);
-        socket.close();
-      };
+        };
+        
+        socket.onclose = (event) => {
+          retries++;
+          const delay = retries > 3 ? 60000 : 10000;
+          reconnectTimeout = setTimeout(connect, delay);
+        };
+        
+        socket.onerror = () => {
+          try {
+            if (socket) socket.close();
+          } catch (_) {}
+        };
+      } catch (_) {}
     };
     
     connect();

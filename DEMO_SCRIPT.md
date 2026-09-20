@@ -1,177 +1,222 @@
 # 🎬 AETHER — Demo Video Script
-### 3–4 Minute Walkthrough
+### 3–4 Minute Walkthrough · ET AI Hackathon 2026
 
-> **Format:** Screen recording + voiceover
-> **Pacing:** ~130 words/minute → ~450 words for 3.5 min
-> **Tone:** Confident, urgent, clear — like a product launch
-
----
-
-## ⏱️ SCENE 1 — Hook (0:00–0:20)
-
-**[SCREEN: Black screen or cinematic AETHER landing page — `ethack-delta.vercel.app`]**
-
-**VOICEOVER:**
-> "Every year, air pollution kills nearly 1.7 million people in India.
-> Cities react — but they react too slowly.
-> Municipal teams average 4 to 8 hours to respond to a pollution spike.
-> By then, the damage is already done.
->
-> **AETHER** changes that.
-> From measurement to intervention — in minutes, not hours."
+> **Format:** Screen recording + voiceover  
+> **Target Duration:** 3 min 40 sec  
+> **Pacing:** ~120 words/minute · speak deliberately, not rushed  
+> **Tone:** Confident, urgent — like a product launch, not a tutorial  
+> **Recording:** 1920×1080, Chrome full-screen, all pages pre-loaded, no extensions visible  
 
 ---
 
-## ⏱️ SCENE 2 — Live Dashboard (0:20–0:55)
+## ⏱️ SCENE 1 — Hook (0:00–0:18) · *18 sec*
 
-**[SCREEN: Navigate to `/dashboard` — the AQI heatmap glows to life]**
+**[SCREEN: ethack-delta.vercel.app — the landing page hero loads. Animated stat counters tick up. Live AQI dots pulse on the city selector.]**
 
 **VOICEOVER:**
-> "This is AETHER's Situation Room.
-> A live, hyper-local AQI heatmap of Kolkata — updated every hour from
-> CPCB ground stations and the Sentinel-5P satellite overhead.
+> "Every year, air pollution kills 1.7 million Indians.  
+> Cities know it's bad — but they don't know *where*, *why*, or *what to do* — fast enough.  
 >
-> Each ward is color-coded by risk level.
-> I'll click on Park Street — and instantly see PM2.5, PM10, NO₂,
-> the dominant pollution source, and which industries are nearby."
+> This is **AETHER**: a full-stack AI intervention engine that takes a city from pollution spike to enforcement action in minutes."
 
-**[SCREEN: Click a ward — the sidebar slides open with drill-down data]**
-
-> "Red means hazardous. We know exactly where. And we know exactly why.
-> This is what accountability looks like."
+*[Scroll down slowly — show the 6 feature cards: Situation Room, 72-Hour Forecast, Enforcement, Multi-City, Advisory, AI Agents]*
 
 ---
 
-## ⏱️ SCENE 3 — 72-Hour Forecast (0:55–1:30)
+## ⏱️ SCENE 2 — Live Dashboard: Situation Room (0:18–0:55) · *37 sec*
 
-**[SCREEN: Navigate to `/forecast`]**
+**[SCREEN: Click "Situation Room" → `/dashboard`. The AQI heatmap glows to life — colored ward bubbles pulse on the Leaflet map of Kolkata.]**
 
 **VOICEOVER:**
-> "But knowing the present isn't enough.
-> AETHER predicts 72 hours into the future — using a Spatio-Temporal
-> Graph Neural Network combined with XGBoost.
+> "This is the Situation Room — a live, hyper-local AQI heatmap of Kolkata,  
+> updated hourly from CPCB ground stations and calibrated by Sentinel-5P satellite NO₂ data.  
 >
-> The shaded bands are 95% confidence intervals.
-> The GRAP stage badge at the top tells commissioners which
-> emergency measures are legally required right now."
+> Every ward is color-coded by risk — green to severe red."
 
-**[SCREEN: Click "Run ST-GCN AI Compute" — watch the computation animate]**
+**[SCREEN: Click on a ward — the Ward Intelligence sidebar slides open from the right. Point to each section as you narrate:]**
 
-> "Hit AI Compute — and the model re-runs on the latest data.
-> Pollution forecast, not just pollution measurement.
-> That's a 3-day head start."
+> "Click any ward and instantly get: current AQI and category, PM2.5, PM10, NO₂ readings,  
+> the dominant pollution source — vehicle emissions, industrial, road dust —  
+> and the social vulnerability index showing who is most at risk.  
+>
+> Below that, a source attribution breakdown — powered by Gaussian Plume modelling —  
+> showing exactly which source type is responsible for how much."
+
+**[SCREEN: Scroll the sidebar to show the attribution bar chart. Then point to the weather strip at the top: temp, humidity, wind speed. Point to the "WAQI/CPCB Live" badge.]**
+
+> "The weather strip at the top confirms live data: temperature, humidity, wind conditions.  
+> The green badge — WAQI/CPCB Live — tells you this is real data, not simulation."
 
 ---
 
-## ⏱️ SCENE 4 — AI Committee & Enforcement (1:30–2:15)
+## ⏱️ SCENE 3 — 72-Hour AI Forecast (0:55–1:30) · *35 sec*
 
-**[SCREEN: Navigate to `/commissioner`]**
+**[SCREEN: Click top-nav → `/forecast`. The ward selector and forecast chart appear.]**
 
 **VOICEOVER:**
-> "This is the Commissioner's command center.
-> Live SLA performance, enforcement statistics, and causal impact —
-> the proven AQI reductions from past interventions.
->
-> Now — the moment a spike is detected, AETHER doesn't just alert humans.
-> It automatically escalates, scores each ward by risk using XGBoost,
-> and dispatches the enforcement queue."
+> "Knowing where pollution is *right now* isn't enough.  
+> AETHER forecasts 72 hours into the future using a Spatio-Temporal Graph Neural Network  
+> combined with XGBoost — trained on ward-level weather and historical AQI data."
 
-**[SCREEN: Navigate to `/enforcement` — show the ranked queue]**
+**[SCREEN: Point to the GRAP stage banner at the top of the chart (e.g., "Stage II — Action Required").]**
 
-> "Every violation is prioritized. Every inspector has an optimized route
-> — solved by Google OR-Tools in real time.
-> And when a case is closed? A legally valid notice under the Air Act 1981
-> — generated as a PDF — in one click."
+> "The GRAP stage badge at the top tells the commissioner exactly which  
+> emergency measures are legally required under India's Graded Response Action Plan."
 
-**[SCREEN: Click 'Export PDF Notice' — show the document pop up]**
+**[SCREEN: Click the "Run ST-GCN AI Compute" button — watch the progress animation and results re-render.]**
 
-> "No paperwork. No delays. Just action."
+> "Hit AI Compute — the model re-runs on the latest sensor data.  
+> The shaded confidence bands give 95% prediction intervals.  
+> That's a 3-day head start — before the crisis peaks."
 
 ---
 
-## ⏱️ SCENE 5 — Field Officer in the Field (2:15–2:40)
+## ⏱️ SCENE 4 — Commissioner Intelligence Dashboard (1:30–2:00) · *30 sec*
 
-**[SCREEN: Navigate to `/field-officer` — show the mobile HUD]**
+**[SCREEN: Navigate to `/commissioner`. Show the city-wide KPI cards at the top: avg AQI, response time, active interventions, health savings.]**
 
 **VOICEOVER:**
-> "On the ground, our Field Officer HUD runs in any mobile browser.
-> The officer sees their GPS position, their assigned violations,
-> and can capture photographic evidence stamped with location and time —
-> straight from the phone camera.
->
-> The state updates in real time:
-> Detected → Dispatched → Evidence Uploaded → Closed.
-> The Commissioner sees it happen live."
+> "The Commissioner's Intelligence Dashboard gives city leadership a single command view:  
+> average AQI across all stations, response SLA performance, active interventions, and  
+> estimated health savings in crore rupees from completed actions."
+
+**[SCREEN: Scroll to the Policy ROI table — highlight a row like "Heavy Vehicle Ban: 2.5L cost → 14.2L health savings, ROI 5.7x".]**
+
+> "The Policy ROI simulator computes: for each intervention, what is the cost,  
+> the expected AQI drop, the health savings, and the return on investment.  
+> Evidence-based policy — not gut feel."
+
+**[SCREEN: Click "Run Agent Committee" — the Agent Committee modal opens. Show the 3 agents: Health Officer, Traffic Director, Climate Scientist deliberating.]**
+
+> "One click — the AI Agent Committee fires. Three specialized agents deliberate the ward  
+> and produce a consensus enforcement recommendation with scientific justification."
 
 ---
 
-## ⏱️ SCENE 6 — Citizen Advisory (2:40–3:10)
+## ⏱️ SCENE 5 — Enforcement Command Center (2:00–2:28) · *28 sec*
 
-**[SCREEN: Navigate to `/advisory` — open the multilingual chat]**
+**[SCREEN: Navigate to `/enforcement`. Show the ranked enforcement queue — P1 CRITICAL in red at top, then P2 HIGH, P3, etc.]**
 
 **VOICEOVER:**
-> "Air quality doesn't just affect cities — it affects people.
-> AETHER's citizen advisory answers the questions that matter.
->
-> 'Is it safe to jog today?' — in English.
-> 'क्या बच्चों को मास्क पहनना चाहिए?' — in Hindi.
-> 'আজকে বাইরে যাওয়া কি নিরাপদ?' — in Bengali.
->
-> Powered by GPT-4o-mini, with a full offline fallback —
-> so it works even without an API key."
+> "The Enforcement Command Center shows every open violation — ranked by AI priority score.  
+> Each card shows the pollution source type, the ward, the AQI at time of detection,  
+> and the priority — P1 Critical down to P4 Low."
 
-**[SCREEN: Type a question — watch the response stream in]**
+**[SCREEN: Click "Deploy" on a P1 action — it transitions from red Open to blue Deployed. Then click "Export PDF Notice" — a show-cause notice PDF pops in the browser.]**
+
+> "Deploy an inspector with one click. Then export a legally valid show-cause notice  
+> under the Air Act 1981 — as a PDF — no paperwork, no delays."
+
+**[SCREEN: Click the "Broadcast" button — BroadcastModal opens showing multi-channel options: SMS, WhatsApp, Email, IVR for 10,000+ recipients.]**
+
+> "And broadcast emergency alerts to over 10,000 residents via SMS, WhatsApp, and IVR —  
+> simultaneously, from the same screen."
 
 ---
 
-## ⏱️ SCENE 7 — The Close (3:10–3:30)
+## ⏱️ SCENE 6 — Field Officer Mobile HUD (2:28–2:48) · *20 sec*
 
-**[SCREEN: Return to the landing page or dashboard full-screen heatmap]**
+**[SCREEN: Navigate to `/field-officer`. The mobile-style card layout appears — task queue, priority badges, GPS coordinates.]**
 
 **VOICEOVER:**
-> "AETHER is not a dashboard. It is an intervention engine.
->
-> It predicts the crisis before it happens.
-> It dispatches the response automatically.
-> And it proves — scientifically — that the intervention worked.
->
-> 27 live API endpoints. 68 tests passing.
-> 3 cities. 5 AI agents. 3 languages.
+> "In the field, officers use the AETHER mobile HUD — accessible from any phone browser.  
+> Live enforcement tasks, sorted by priority, with real ward GPS coordinates."
+
+**[SCREEN: Click on a task → expand it. Click "Evidence Collected" → the status updates to green. Click the Route tab — show the Leaflet dispatch map with waypoints.]**
+
+> "Officers mark evidence collected, add field notes, and the status updates in real time —  
+> from Pending → In Progress → Evidence Collected → Completed.  
+> The Commissioner sees every state change live."
+
+---
+
+## ⏱️ SCENE 7 — Citizen Advisory and Report Portal (2:48–3:15) · *27 sec*
+
+**[SCREEN: Navigate to `/advisory`. Split-screen loads: mini AQI map on the left, chat interface on the right.]**
+
+**VOICEOVER:**
+> "AETHER isn't just for officials. Citizens get a conversational health advisory —  
+> in English, Hindi, or Bengali."
+
+**[SCREEN: Click a quick question button — e.g., "Is it safe to go jogging today?" — the AI response streams in with health guidance.]**
+
+> "Questions stream back with personalized guidance based on the live AQI in their area."
+
+**[SCREEN: Quickly navigate to `/reports`. Show the citizen incident report form with the AI CV scan feature — select a photo preset and click Scan.]**
+
+> "Citizens can also file pollution reports — and our computer vision scanner  
+> analyses the photo and auto-classifies the violation type and severity.  
+> Garbage fire? CV detects it at 96% confidence."
+
+---
+
+## ⏱️ SCENE 8 — Multi-City Intelligence (3:15–3:25) · *10 sec*
+
+**[SCREEN: Navigate to `/compare`. The leaderboard shows Kolkata vs Delhi vs Mumbai side by side — AQI rankings, radar charts, ward distribution bars.]**
+
+**VOICEOVER:**
+> "Simultaneously monitor Kolkata, Delhi, and Mumbai —  
+> ranked by average AQI, with source attribution radar charts and ward distribution.  
+> One platform. Three cities. Real time."
+
+---
+
+## ⏱️ SCENE 9 — The Close (3:25–3:40) · *15 sec*
+
+**[SCREEN: Return to the landing page. Scroll slowly to show the animated stats: "27 API endpoints · 68 tests · 3 cities · 5 AI agents · 3 languages"]**
+
+**VOICEOVER:**
+> "AETHER is not a dashboard.  
+> It's an intervention engine —  
+> that **predicts** the crisis, **dispatches** the response, and **proves** the intervention worked.  
 >
 > **AETHER — because clean air is a right, not a privilege.**"
 
-**[SCREEN: Fade to black with URL: ethack-delta.vercel.app]**
+**[SCREEN: Slow fade to black. URL appears: ethack-delta.vercel.app]**
 
 ---
 
-## 📋 Recording Checklist
+## 📋 Pre-Recording Checklist
 
-| Step | Action |
-|---|---|
-| ✅ Prepare browser | Open `ethack-delta.vercel.app` in Chrome, full-screen, no extensions visible |
-| ✅ Screen resolution | 1920×1080 for crisp recording |
-| ✅ Pre-load pages | Visit `/dashboard`, `/forecast`, `/enforcement`, `/field-officer`, `/advisory` before recording to avoid load spinners |
-| ✅ Voiceover | Record voice separately, sync in post — speak at 120–130 words/min |
-| ✅ Music | Subtle background — ambient/lo-fi, low volume |
-| ✅ Cursor | Use a cursor highlighter tool (e.g., Loom, OBS) |
-| ✅ Captions | Add English captions for accessibility |
+| # | Action |
+|---|--------|
+| 1 | Open `ethack-delta.vercel.app` in Chrome, **full-screen (F11)**, hide bookmarks bar |
+| 2 | **Pre-load all pages** in separate tabs: `/dashboard`, `/forecast`, `/commissioner`, `/enforcement`, `/field-officer`, `/advisory`, `/reports`, `/compare` |
+| 3 | On `/dashboard`: click a ward first so the sidebar is ready to snap open on cue |
+| 4 | On `/enforcement`: filter to **"Open" status** so the ranked P1/P2 list is visible |
+| 5 | Use a **cursor highlighter** (Loom or OBS cursor glow effect) |
+| 6 | Record voice separately at **120 words/min**, sync in post |
+| 7 | Add **subtle ambient music** (lo-fi, -20dB under voice) |
+| 8 | Add **English captions** for accessibility |
 
 ---
 
 ## ⏲️ Timing Reference
 
-| Scene | Duration | Cumulative |
-|---|---|---|
-| 1 — Hook | 20 sec | 0:20 |
-| 2 — Live Dashboard | 35 sec | 0:55 |
-| 3 — Forecast | 35 sec | 1:30 |
-| 4 — AI Committee + Enforcement | 45 sec | 2:15 |
-| 5 — Field Officer | 25 sec | 2:40 |
-| 6 — Citizen Advisory | 30 sec | 3:10 |
-| 7 — Close | 20 sec | 3:30 |
+| # | Scene | Duration | Cumulative |
+|---|-------|----------|------------|
+| 1 | Hook — Landing Page | 18 sec | 0:18 |
+| 2 | Live Dashboard — Situation Room | 37 sec | 0:55 |
+| 3 | 72-Hour AI Forecast | 35 sec | 1:30 |
+| 4 | Commissioner Intelligence Dashboard | 30 sec | 2:00 |
+| 5 | Enforcement Command Center | 28 sec | 2:28 |
+| 6 | Field Officer Mobile HUD | 20 sec | 2:48 |
+| 7 | Citizen Advisory + Report Portal | 27 sec | 3:15 |
+| 8 | Multi-City Intelligence | 10 sec | 3:25 |
+| 9 | Close | 15 sec | 3:40 |
 
-**Total: ~3 min 30 sec** ✅
+**Total: ~3 min 40 sec** ✅
 
 ---
 
-*AETHER Demo Script — ET AI Hackathon 2026*
+## 🎯 Key Lines to Nail (Practice These First)
+
+1. *"From pollution spike to enforcement action — in minutes, not hours."*
+2. *"Click any ward and instantly get the dominant pollution source and who is most at risk."*
+3. *"That's a 3-day head start — before the crisis peaks."*
+4. *"Evidence-based policy — not gut feel."*
+5. *"AETHER is not a dashboard. It's an intervention engine."*
+
+---
+
+*AETHER Demo Script — ET AI Hackathon 2026 · ethack-delta.vercel.app*
