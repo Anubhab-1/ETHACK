@@ -336,13 +336,13 @@ export default function ComparePage() {
                         )}
                         <div className="bg-gray-900/60 rounded-lg p-2 border border-white/5">
                           <span className="text-gray-500 text-[9px] block uppercase font-semibold">Worst Station</span>
-                          <span className="text-gray-200 font-semibold text-[10px] leading-tight">
+                          <span className="text-gray-200 font-semibold text-[10px] leading-tight block truncate" title={city.highestAqiStation?.name}>
                             {city.highestAqiStation ? `${city.highestAqiStation.aqi} · ${city.highestAqiStation.name}` : "—"}
                           </span>
                         </div>
                         <div className="bg-gray-900/60 rounded-lg p-2 border border-white/5">
                           <span className="text-gray-500 text-[9px] block uppercase font-semibold">Cleanest</span>
-                          <span className="text-gray-200 font-semibold text-[10px] leading-tight">
+                          <span className="text-gray-200 font-semibold text-[10px] leading-tight block truncate" title={city.lowestAqiStation?.name}>
                             {city.lowestAqiStation ? `${city.lowestAqiStation.aqi} · ${city.lowestAqiStation.name}` : "—"}
                           </span>
                         </div>

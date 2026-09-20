@@ -91,13 +91,22 @@ export default function FieldOfficerPage() {
   const [isOffline, setIsOffline] = useState(false);
   const [syncingOffline, setSyncingOffline] = useState(false);
   const [syncMessage, setSyncMessage] = useState("");
-
   const [optimizedRoute, setOptimizedRoute] = useState<EnforcementAction[]>([]);
   const [reoptimizing, setReoptimizing] = useState(false);
 
   useEffect(() => {
     setOptimizedRoute(actions.slice(0, 5));
   }, [actions]);
+
+  // Ensure Leaflet map correctly measures its container when Route tab opens
+  useEffect(() => {
+    if (activeTab === "route") {
+      const timer = setTimeout(() => {
+        window.dispatchEvent(new Event("resize"));
+      }, 120);
+      return () => clearTimeout(timer);
+    }
+  }, [activeTab]);
 
   const loadTasks = useCallback(async () => {
     setError(null);

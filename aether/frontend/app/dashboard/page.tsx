@@ -850,217 +850,224 @@ export default function DashboardPage() {
             </div>
           )}
 
-          {/* Floating Digital Twin Policy Panel */}
-          <div className="absolute top-14 right-3 z-[800] glass-card p-3 md:p-4 w-72 max-w-[calc(100vw-24px)] space-y-3 border border-white/5 shadow-2xl bg-gray-950/90">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 cursor-pointer select-none" onClick={() => setTwinSimMinimized(!twinSimMinimized)}>
-                <span className="text-[10px] text-gray-400">{twinSimMinimized ? "➕" : "➖"}</span>
-                <h3 className="font-bold text-xs text-orange-400 uppercase tracking-wider font-semibold">Digital Twin Sim</h3>
+          {/* Floating Digital Twin Policy Panel (Auto-hides when ward drawer is active to prevent overlap) */}
+          {!sidebarOpen && (
+            <div className="absolute top-14 right-3 z-[800] glass-card p-3 md:p-4 w-72 max-w-[calc(100vw-24px)] space-y-3 border border-white/5 shadow-2xl bg-gray-950/90">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2 cursor-pointer select-none" onClick={() => setTwinSimMinimized(!twinSimMinimized)}>
+                  <span className="text-[10px] text-gray-400">{twinSimMinimized ? "➕" : "➖"}</span>
+                  <h3 className="font-bold text-xs text-orange-400 uppercase tracking-wider font-semibold">Digital Twin Sim</h3>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {simulating ? (
+                    <span className="text-[9px] bg-orange-500/10 border border-orange-500/30 text-orange-400 px-1.5 py-0.5 rounded font-black animate-pulse">EVALUATING...</span>
+                  ) : (
+                    <span className="text-[9px] bg-orange-500/10 border border-orange-500/30 text-orange-400 px-1.5 py-0.5 rounded font-black">ACTIVE</span>
+                  )}
+                </div>
               </div>
-              <div className="flex items-center gap-1.5">
-                {simulating ? (
-                  <span className="text-[9px] bg-orange-500/10 border border-orange-500/30 text-orange-400 px-1.5 py-0.5 rounded font-black animate-pulse">EVALUATING...</span>
+              
+              {!twinSimMinimized && (
+                !selectedWard ? (
+                  <div className="text-center py-2 text-[10px] text-gray-500">
+                    ⚠️ Select a ward on the map to run localized policy simulations.
+                  </div>
                 ) : (
-                  <span className="text-[9px] bg-orange-500/10 border border-orange-500/30 text-orange-400 px-1.5 py-0.5 rounded font-black">ACTIVE</span>
-                )}
-              </div>
-            </div>
-            
-            {!twinSimMinimized && (
-              !selectedWard ? (
-                <div className="text-center py-2 text-[10px] text-gray-500">
-                  ⚠️ Select a ward on the map to run localized policy simulations.
-                </div>
-              ) : (
-                <>
-                <div className="space-y-2.5 text-xs">
-                  <div className="space-y-2 border-b border-white/5 pb-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Demo Playbook</span>
-                      {activeScenarioId && (
-                        <span className="text-[9px] text-emerald-400 font-semibold">Preset active</span>
-                      )}
-                    </div>
-                    <div className="space-y-1.5">
-                      {DEMO_SCENARIOS.map((scenario) => {
-                        const isActive = activeScenarioId === scenario.id;
-                        return (
+                  <>
+                  <div className="space-y-2.5 text-xs">
+                    <div className="space-y-2 border-b border-white/5 pb-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Demo Playbook</span>
+                        {activeScenarioId && (
                           <button
-                            key={scenario.id}
-                            onClick={() => applyDemoScenario(scenario)}
-                            className={`w-full rounded-lg border p-2 text-left transition-colors cursor-pointer ${
-                              isActive
-                                ? "border-orange-500/40 bg-orange-500/10"
-                                : "border-white/5 bg-gray-900/40 hover:border-orange-500/20 hover:bg-gray-900/70"
-                            }`}
+                            onClick={() => {
+                              setTrafficReduction(0);
+                              setConstructionHalt(false);
+                              setIndustrialRestriction(0);
+                            }}
+                            className="text-[9px] text-orange-400 hover:text-orange-300 font-medium cursor-pointer"
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className={`text-[11px] font-semibold ${isActive ? "text-orange-300" : "text-gray-200"}`}>
-                                {scenario.title}
-                              </span>
-                              {isActive && (
-                                <span className="text-[9px] font-black text-orange-400">LIVE</span>
-                              )}
-                            </div>
-                            <p className="mt-1 text-[9px] leading-relaxed text-gray-500">
-                              {scenario.description}
-                            </p>
+                            Clear
                           </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Traffic slider */}
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-[11px] text-gray-300">
-                      <span>🚗 Traffic Ban</span>
-                      <span className="font-bold text-orange-400">{trafficReduction}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min="0"
-                      max="100"
-                      step="10"
-                      value={trafficReduction}
-                      onChange={(e) => setTrafficReduction(Number(e.target.value))}
-                      className="w-full h-1 bg-gray-800 rounded-lg appearance-none cursor-pointer accent-orange-500"
-                    />
-                  </div>
-
-                  {/* Construction checkbox */}
-                  <div className="flex items-center justify-between p-1.5 rounded bg-gray-900/40 border border-white/5">
-                    <span className="text-gray-300 text-[11px]">🏗️ Construction Halt</span>
-                    <input
-                      type="checkbox"
-                      checked={constructionHalt}
-                      onChange={(e) => setConstructionHalt(e.target.checked)}
-                      className="w-4 h-4 rounded text-orange-500 focus:ring-0 accent-orange-500 cursor-pointer"
-                    />
-                  </div>
-
-                  {/* Industrial emission slider */}
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-[11px] text-gray-300">
-                      <span>🏭 Industrial Restrictions</span>
-                      <span className="font-bold text-orange-400">{industrialRestriction}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min="0"
-                      max="100"
-                      step="10"
-                      value={industrialRestriction}
-                      onChange={(e) => setIndustrialRestriction(Number(e.target.value))}
-                      className="w-full h-1 bg-gray-800 rounded-lg appearance-none cursor-pointer accent-orange-500"
-                    />
-                  </div>
-                </div>
-
-                {/* Dynamic Cost-Benefit sub-panel */}
-                {(trafficReduction > 0 || constructionHalt || industrialRestriction > 0) && costBenefits && (
-                  <div className="pt-3 border-t border-white/5 space-y-2 text-[10px] animate-slide-up">
-                    <p className="font-bold text-orange-400 uppercase tracking-wider text-[9px]">Municipal Trade-Offs</p>
-                    <div className="grid grid-cols-2 gap-2 text-gray-400">
-                      <div className="bg-gray-900/50 p-2 rounded border border-white/5">
-                        <span className="block text-gray-500 text-[8px] uppercase font-semibold">Economic Cost</span>
-                        <span className="text-red-400 font-bold text-[11px]">₹ {costBenefits.totalCost} L</span>
+                        )}
                       </div>
-                      <div className="bg-gray-900/50 p-2 rounded border border-white/5">
-                        <span className="block text-gray-500 text-[8px] uppercase font-semibold">Health Savings</span>
-                        <span className="text-emerald-400 font-bold text-[11px]">₹ {costBenefits.healthSavings} L</span>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {DEMO_SCENARIOS.map((scenario) => {
+                          const isActive = activeScenarioId === scenario.id;
+                          return (
+                            <button
+                              key={scenario.id}
+                              onClick={() => {
+                                setTrafficReduction(scenario.trafficReduction);
+                                setConstructionHalt(scenario.constructionHalt);
+                                setIndustrialRestriction(scenario.industrialRestriction);
+                              }}
+                              className={`p-1.5 rounded-lg border text-left transition-all cursor-pointer ${
+                                isActive
+                                  ? "bg-orange-500/15 border-orange-500/50 text-orange-300 shadow-sm"
+                                  : "bg-gray-900/60 border-white/5 text-gray-400 hover:border-white/10 hover:text-gray-200"
+                              }`}
+                            >
+                              <span className="block text-[10px] font-bold truncate">{scenario.title}</span>
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
-                    <div className="flex justify-between items-center bg-gray-900/80 p-2 rounded border border-white/5 text-[9px]">
-                      <span className="text-gray-400">Avoided Hospital:</span>
-                      <span className="text-gray-200 font-bold font-mono">{costBenefits.hospitalAvoided} patients/day</span>
+
+                    {/* Traffic restriction slider */}
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[11px] text-gray-300">
+                        <span>🚗 Traffic Restrictions</span>
+                        <span className="font-bold text-orange-400">{trafficReduction}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="0"
+                        max="100"
+                        step="10"
+                        value={trafficReduction}
+                        onChange={(e) => setTrafficReduction(Number(e.target.value))}
+                        className="w-full h-1 bg-gray-800 rounded-lg appearance-none cursor-pointer accent-orange-500"
+                      />
                     </div>
-                    <div className="flex justify-between items-center bg-gray-900/80 p-2 rounded border border-white/5 text-[9px]">
-                      <span className="text-gray-400">Strategic ROI Index:</span>
-                      <span className={`font-black font-mono text-[11px] ${costBenefits.roiColor}`}>{costBenefits.roi}</span>
+
+                    {/* Construction checkbox */}
+                    <div className="flex items-center justify-between p-1.5 rounded bg-gray-900/40 border border-white/5">
+                      <span className="text-gray-300 text-[11px]">🏗️ Construction Halt</span>
+                      <input
+                        type="checkbox"
+                        checked={constructionHalt}
+                        onChange={(e) => setConstructionHalt(e.target.checked)}
+                        className="w-4 h-4 rounded text-orange-500 focus:ring-0 accent-orange-500 cursor-pointer"
+                      />
+                    </div>
+
+                    {/* Industrial emission slider */}
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[11px] text-gray-300">
+                        <span>🏭 Industrial Restrictions</span>
+                        <span className="font-bold text-orange-400">{industrialRestriction}%</span>
+                      </div>
+                      <input
+                        type="range"
+                        min="0"
+                        max="100"
+                        step="10"
+                        value={industrialRestriction}
+                        onChange={(e) => setIndustrialRestriction(Number(e.target.value))}
+                        className="w-full h-1 bg-gray-800 rounded-lg appearance-none cursor-pointer accent-orange-500"
+                      />
                     </div>
                   </div>
-                )}
 
-                {(trafficReduction > 0 || constructionHalt || industrialRestriction > 0) && (
-                  <button
-                    onClick={() => {
-                      setTrafficReduction(0);
-                      setConstructionHalt(false);
-                      setIndustrialRestriction(0);
-                    }}
-                    className="w-full py-1 text-[10px] bg-red-950/20 border border-red-900/40 text-red-300 hover:bg-red-900/30 rounded transition-colors"
-                  >
-                    Reset Sim Overrides
-                  </button>
-                )}
-              </>
-            )
-            )}
-          </div>
+                  {/* Dynamic Cost-Benefit sub-panel */}
+                  {(trafficReduction > 0 || constructionHalt || industrialRestriction > 0) && costBenefits && (
+                    <div className="pt-3 border-t border-white/5 space-y-2 text-[10px] animate-slide-up">
+                      <p className="font-bold text-orange-400 uppercase tracking-wider text-[9px]">Municipal Trade-Offs</p>
+                      <div className="grid grid-cols-2 gap-2 text-gray-400">
+                        <div className="bg-gray-900/50 p-2 rounded border border-white/5">
+                          <span className="block text-gray-500 text-[8px] uppercase font-semibold">Economic Cost</span>
+                          <span className="text-red-400 font-bold text-[11px]">₹ {costBenefits.totalCost} L</span>
+                        </div>
+                        <div className="bg-gray-900/50 p-2 rounded border border-white/5">
+                          <span className="block text-gray-500 text-[8px] uppercase font-semibold">Health Savings</span>
+                          <span className="text-emerald-400 font-bold text-[11px]">₹ {costBenefits.healthSavings} L</span>
+                        </div>
+                      </div>
+                      <div className="flex justify-between items-center bg-gray-900/80 p-2 rounded border border-white/5 text-[9px]">
+                        <span className="text-gray-400">Avoided Hospital:</span>
+                        <span className="text-gray-200 font-bold font-mono">{costBenefits.hospitalAvoided} patients/day</span>
+                      </div>
+                      <div className="flex justify-between items-center bg-gray-900/80 p-2 rounded border border-white/5 text-[9px]">
+                        <span className="text-gray-400">Strategic ROI Index:</span>
+                        <span className={`font-black font-mono text-[11px] ${costBenefits.roiColor}`}>{costBenefits.roi}</span>
+                      </div>
+                    </div>
+                  )}
 
-          {/* AI Strategic Executive Briefing Overlay */}
-          {briefingOpen && (
-            <div className="absolute top-14 left-3 z-[950] glass-card p-4 w-80 max-w-[calc(100vw-24px)] max-h-[80%] overflow-y-auto border border-white/10 shadow-2xl flex flex-col gap-3 animate-slide-up">
-              <div className="flex items-center justify-between border-b border-white/5 pb-2">
-                <h3 className="font-bold text-xs text-orange-400 uppercase tracking-wider flex items-center gap-1.5">
-                  ✨ AI Strategic Briefing
-                </h3>
-                <button
-                  onClick={() => {
-                    setBriefingOpen(false);
-                    if (typeof window !== "undefined" && window.speechSynthesis) {
-                      window.speechSynthesis.cancel();
-                      setSpeaking(false);
-                    }
-                  }}
-                  className="text-gray-500 hover:text-gray-300 text-xs"
-                >
-                  ✕
-                </button>
-              </div>
-
-              {briefingLoading ? (
-                <div className="py-8 text-center text-xs text-gray-500 space-y-2">
-                  <div className="w-5 h-5 border border-orange-500 border-t-transparent rounded-full animate-spin mx-auto" />
-                  <p>Synthesizing strategic parameters...</p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <div className="text-xs text-gray-300 leading-relaxed prose prose-invert prose-xs max-w-none
-                    [&_h1]:text-orange-400 [&_h1]:text-xs [&_h1]:font-bold [&_h1]:uppercase [&_h1]:tracking-wider [&_h1]:mb-1
-                    [&_h2]:text-orange-300 [&_h2]:text-xs [&_h2]:font-semibold [&_h2]:mb-1
-                    [&_h3]:text-slate-300 [&_h3]:text-xs [&_h3]:font-semibold
-                    [&_strong]:text-white [&_strong]:font-bold
-                    [&_ul]:space-y-0.5 [&_li]:text-gray-400 [&_li]:text-xs
-                    [&_p]:text-gray-300 [&_p]:text-xs [&_p]:leading-relaxed
-                    [&_code]:bg-slate-800 [&_code]:px-1 [&_code]:rounded [&_code]:text-orange-300 [&_code]:font-mono [&_code]:text-[10px]">
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{briefingText}</ReactMarkdown>
-                  </div>
-                  <div className="flex gap-2 pt-2 border-t border-white/5">
+                  {(trafficReduction > 0 || constructionHalt || industrialRestriction > 0) && (
                     <button
-                      onClick={() => handleSpeak(briefingText)}
-                      className={`flex-1 py-1.5 rounded text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
-                        speaking
-                          ? "bg-red-600 hover:bg-red-500 text-white"
-                          : "bg-gray-800 hover:bg-gray-700 text-orange-400 border border-gray-700"
-                      }`}
+                      onClick={() => {
+                        setTrafficReduction(0);
+                        setConstructionHalt(false);
+                        setIndustrialRestriction(0);
+                      }}
+                      className="w-full py-1 text-[10px] bg-red-950/20 border border-red-900/40 text-red-300 hover:bg-red-900/30 rounded transition-colors"
                     >
-                      {speaking ? "⏹️ Stop Voice" : "🔊 Listen Briefing"}
+                      Reset Sim Overrides
                     </button>
-                  </div>
-                </div>
+                  )}
+                </>
+              )
               )}
             </div>
           )}
 
-          {/* Sensor Diagnostics Overlay */}
+          {/* AI Strategic Executive Briefing Modal */}
+          {briefingOpen && (
+            <div className="fixed inset-0 z-[1200] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="glass-card p-5 w-full max-w-xl max-h-[85vh] overflow-y-auto border border-white/10 shadow-2xl flex flex-col gap-3 rounded-2xl animate-slide-up bg-gray-950">
+                <div className="flex items-center justify-between border-b border-white/5 pb-3">
+                  <h3 className="font-bold text-sm text-orange-400 uppercase tracking-wider flex items-center gap-2">
+                    ✨ AI Strategic Briefing
+                  </h3>
+                  <button
+                    onClick={() => {
+                      setBriefingOpen(false);
+                      if (typeof window !== "undefined" && window.speechSynthesis) {
+                        window.speechSynthesis.cancel();
+                        setSpeaking(false);
+                      }
+                    }}
+                    className="text-gray-500 hover:text-gray-300 text-sm p-1"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                {briefingLoading ? (
+                  <div className="py-12 text-center text-xs text-gray-500 space-y-2">
+                    <div className="w-6 h-6 border-2 border-orange-500 border-t-transparent rounded-full animate-spin mx-auto" />
+                    <p>Synthesizing strategic parameters...</p>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    <div className="text-xs text-gray-300 leading-relaxed prose prose-invert prose-xs max-w-none
+                      [&_h1]:text-orange-400 [&_h1]:text-sm [&_h1]:font-bold [&_h1]:uppercase [&_h1]:tracking-wider [&_h1]:mb-2
+                      [&_h2]:text-orange-300 [&_h2]:text-xs [&_h2]:font-semibold [&_h2]:mb-1
+                      [&_h3]:text-slate-300 [&_h3]:text-xs [&_h3]:font-semibold
+                      [&_strong]:text-white [&_strong]:font-bold
+                      [&_ul]:space-y-1 [&_li]:text-gray-300 [&_li]:text-xs
+                      [&_p]:text-gray-300 [&_p]:text-xs [&_p]:leading-relaxed
+                      [&_code]:bg-slate-800 [&_code]:px-1 [&_code]:rounded [&_code]:text-orange-300 [&_code]:font-mono [&_code]:text-[10px]">
+                      <ReactMarkdown remarkPlugins={[remarkGfm]}>{briefingText}</ReactMarkdown>
+                    </div>
+                    <div className="flex gap-2 pt-3 border-t border-white/5">
+                      <button
+                        onClick={() => handleSpeak(briefingText)}
+                        className={`flex-1 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-colors ${
+                          speaking
+                            ? "bg-red-600 hover:bg-red-500 text-white"
+                            : "bg-gray-800 hover:bg-gray-700 text-orange-400 border border-gray-700"
+                        }`}
+                      >
+                        {speaking ? "⏹️ Stop Voice" : "🔊 Listen to Briefing"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Sensor Diagnostics Modal */}
           {diagnosticsOpen && (
-            <div className="absolute top-14 left-3 z-[950] w-85 max-w-[calc(100vw-24px)] max-h-[80%] overflow-y-auto animate-slide-up">
-              <div className="relative bg-gray-950 border border-white/10 rounded-2xl shadow-2xl p-1.5">
+            <div className="fixed inset-0 z-[1200] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="relative bg-gray-950 border border-white/10 rounded-2xl shadow-2xl p-4 w-full max-w-2xl max-h-[85vh] overflow-y-auto animate-slide-up">
                 <button
                   onClick={() => setDiagnosticsOpen(false)}
-                  className="absolute top-4 right-4 text-gray-500 hover:text-gray-300 text-xs z-50 cursor-pointer"
+                  className="absolute top-4 right-4 text-gray-500 hover:text-gray-300 text-sm z-50 cursor-pointer p-1"
                 >
                   ✕ Close
                 </button>
@@ -1080,13 +1087,13 @@ export default function DashboardPage() {
             />
           )}
 
-          {/* Satellite Calibration Overlay */}
+          {/* Satellite Calibration Modal */}
           {calibrationOpen && (
-            <div className="absolute top-14 left-3 z-[950] w-85 max-w-[calc(100vw-24px)] max-h-[80%] overflow-y-auto animate-slide-up">
-              <div className="relative bg-gray-950 border border-white/10 rounded-2xl shadow-2xl p-1.5">
+            <div className="fixed inset-0 z-[1200] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+              <div className="relative bg-gray-950 border border-white/10 rounded-2xl shadow-2xl p-4 w-full max-w-2xl max-h-[85vh] overflow-y-auto animate-slide-up">
                 <button
                   onClick={() => setCalibrationOpen(false)}
-                  className="absolute top-4 right-4 text-gray-500 hover:text-gray-300 text-xs z-50 cursor-pointer"
+                  className="absolute top-4 right-4 text-gray-500 hover:text-gray-300 text-sm z-50 cursor-pointer p-1"
                 >
                   ✕ Close
                 </button>
@@ -1096,8 +1103,8 @@ export default function DashboardPage() {
           )}
 
 
-          {/* Left Side Info Column (Legend, Map Controls, Health Impact, Satellite HUD) */}
-          <div className="absolute bottom-6 left-3 z-[800] max-w-[calc(100vw-24px)] flex flex-col items-start gap-3 pointer-events-auto">
+          {/* Left Side Info Column (Lifted above timeline scrubber to eliminate collision) */}
+          <div className="absolute bottom-24 md:bottom-28 left-3 z-[800] max-w-[calc(100vw-24px)] flex flex-col items-start gap-3 pointer-events-auto">
             
             {/* Floating Weather/Map Layer Control Panel (Shifted Over Health Risk Estimate) */}
             <div className="glass-card p-3 md:p-4 w-56 text-xs space-y-3 border border-white/5 shadow-lg bg-gray-950/90">

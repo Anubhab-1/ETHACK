@@ -90,8 +90,14 @@ export default function CitizenReportsPage() {
     setFormSuccess(false);
   }, [city, loadData]);
 
-  // Handle Upvote action
+  // Handle Upvote action with instant optimistic UI update
   const handleUpvote = async (id: number) => {
+    // 1. Optimistic increment
+    setReports((prev) =>
+      prev.map((r) =>
+        r.id === id ? { ...r, upvote_count: r.upvote_count + 1 } : r
+      )
+    );
     try {
       const updated = await api.upvoteCitizenReport(id);
       setReports((prev) =>
@@ -101,6 +107,12 @@ export default function CitizenReportsPage() {
       );
     } catch (e) {
       console.error("Failed to upvote report:", e);
+      // Rollback on failure
+      setReports((prev) =>
+        prev.map((r) =>
+          r.id === id ? { ...r, upvote_count: Math.max(0, r.upvote_count - 1) } : r
+        )
+      );
     }
   };
 

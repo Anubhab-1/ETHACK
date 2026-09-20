@@ -26,6 +26,7 @@ import {
   X,
   Hexagon,
   Home,
+  Cpu,
 } from "lucide-react";
 
 const NAV_SECTIONS = [
@@ -59,12 +60,20 @@ const NAV_SECTIONS = [
       { href: "/reports", icon: FileText, label: "Reports", shortLabel: "Reports", badge: null },
     ],
   },
+  {
+    label: "Administration",
+    items: [
+      { href: "/models", icon: Cpu, label: "AI Models & API", shortLabel: "Models", badge: "ML" },
+    ],
+  },
 ];
 
 const BADGE_COLORS: Record<string, string> = {
   LIVE: "bg-emerald-500/20 text-emerald-400 border-emerald-500/30",
   AI: "bg-blue-500/20 text-blue-400 border-blue-500/30",
   NLP: "bg-rose-500/20 text-rose-400 border-rose-500/30",
+  ML: "bg-purple-500/20 text-purple-400 border-purple-500/30",
+  ADMIN: "bg-amber-500/20 text-amber-400 border-amber-500/30",
 };
 
 function getAQIColor(aqi: number | null) {
