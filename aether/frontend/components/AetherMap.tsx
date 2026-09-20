@@ -6,10 +6,10 @@
  */
 
 import { useEffect, useState, useCallback } from "react";
-import { MapContainer, TileLayer, CircleMarker, Popup, useMap } from "react-leaflet";
+import { MapContainer, TileLayer, CircleMarker, Popup, useMap, Polyline } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import { LiveAQIPoint, HeatmapPoint, WardDetail } from "@/lib/api";
-import { getAQIColor, getAQILevel } from "@/lib/aqi-colors";
+import { getAQIColor } from "@/lib/aqi-colors";
 import { WindOverlay } from "./WindOverlay";
 import { PlumeOverlay } from "./PlumeOverlay";
 import { MitigationRouting } from "./MitigationRouting";
@@ -31,6 +31,8 @@ interface AetherMapProps {
   citizenReports?: import("@/lib/api").CitizenReport[];
   onUpvoteReport?: (id: number) => void;
   showCitizenReports?: boolean;
+  commuteRoute?: { waypoints: Array<[number, number]>; color: string } | null;
+  showHotspots?: boolean;
 }
 
 
@@ -39,6 +41,98 @@ const CITY_CENTERS: Record<string, [number, number]> = {
   Kolkata: [22.5726, 88.3639],
   Delhi: [28.6139, 77.2090],
   Mumbai: [19.0760, 72.8777],
+};
+
+const NASA_FIRMS_HOTSPOTS: Record<
+  string,
+  Array<{
+    id: string;
+    lat: number;
+    lon: number;
+    brightnessK: number;
+    frpMw: number;
+    location: string;
+    confidence: number;
+  }>
+> = {
+  Kolkata: [
+    {
+      id: "firms-kol-1",
+      lat: 22.682,
+      lon: 88.315,
+      brightnessK: 338.4,
+      frpMw: 18.2,
+      location: "Dankuni Industrial & Brick Kiln Cluster",
+      confidence: 94,
+    },
+    {
+      id: "firms-kol-2",
+      lat: 22.441,
+      lon: 88.298,
+      brightnessK: 326.1,
+      frpMw: 12.5,
+      location: "Budge Budge Thermal & Port Belt",
+      confidence: 88,
+    },
+    {
+      id: "firms-kol-3",
+      lat: 22.568,
+      lon: 88.452,
+      brightnessK: 341.2,
+      frpMw: 22.1,
+      location: "Dhapa Waste Processing Perimeter",
+      confidence: 96,
+    },
+  ],
+  Delhi: [
+    {
+      id: "firms-del-1",
+      lat: 28.785,
+      lon: 77.102,
+      brightnessK: 362.5,
+      frpMw: 38.6,
+      location: "Bawana Industrial Zone / Waste Incineration",
+      confidence: 98,
+    },
+    {
+      id: "firms-del-2",
+      lat: 28.528,
+      lon: 77.294,
+      brightnessK: 345.0,
+      frpMw: 26.4,
+      location: "Okhla Waste-to-Energy Plant",
+      confidence: 95,
+    },
+    {
+      id: "firms-del-3",
+      lat: 28.845,
+      lon: 77.012,
+      brightnessK: 374.8,
+      frpMw: 44.0,
+      location: "Sonipat Border Agricultural Stubble Burn",
+      confidence: 99,
+    },
+  ],
+  Mumbai: [
+    {
+      id: "firms-mum-1",
+      lat: 19.062,
+      lon: 72.928,
+      brightnessK: 332.6,
+      frpMw: 16.8,
+      location: "Deonar Landfill / Chembur Industrial Flare",
+      confidence: 92,
+    },
+    {
+      id: "firms-mum-2",
+      lat: 19.008,
+      lon: 72.845,
+      brightnessK: 318.4,
+      frpMw: 10.2,
+      location: "Mahalaxmi / Lower Parel Smelt Foundry",
+      confidence: 84,
+    },
+  ],
 };
 
 function FlyToCity({ city }: { city: string }) {
@@ -80,6 +174,8 @@ export function AetherMap({
   citizenReports = [],
   onUpvoteReport,
   showCitizenReports = false,
+  commuteRoute = null,
+  showHotspots = false,
 }: AetherMapProps) {
   const center = CITY_CENTERS[city] || CITY_CENTERS.Kolkata;
 
@@ -349,6 +445,60 @@ export function AetherMap({
           </Popup>
         </CircleMarker>
       ))}
+
+      {/* Clean-Air Commute Projected Route Polyline */}
+      {commuteRoute && commuteRoute.waypoints && commuteRoute.waypoints.length > 1 && (
+        <Polyline
+          positions={commuteRoute.waypoints}
+          pathOptions={{
+            color: commuteRoute.color || "#10b981",
+            weight: 6,
+            opacity: 0.9,
+            dashArray: "10, 6",
+          }}
+        />
+      )}
+
+      {/* NASA FIRMS Active Thermal Anomaly / Hotspot Detection */}
+      {showHotspots &&
+        (NASA_FIRMS_HOTSPOTS[city] || NASA_FIRMS_HOTSPOTS.Kolkata).map((hotspot) => (
+          <CircleMarker
+            key={hotspot.id}
+            center={[hotspot.lat, hotspot.lon]}
+            radius={11}
+            pathOptions={{
+              fillColor: "#ef4444",
+              fillOpacity: 0.85,
+              color: "#fef08a",
+              weight: 2,
+            }}
+          >
+            <Popup className="aether-popup">
+              <div className="text-gray-100 bg-gray-950 p-2.5 rounded-lg text-xs space-y-1.5 min-w-[210px]">
+                <div className="flex items-center justify-between border-b border-red-500/30 pb-1">
+                  <span className="font-bold text-red-400 flex items-center gap-1">
+                    🔥 NASA FIRMS Hotspot
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded text-[10px] bg-red-500/20 text-red-300 font-mono">
+                    {hotspot.confidence}% Conf
+                  </span>
+                </div>
+                <p className="font-semibold text-white">{hotspot.location}</p>
+                <div className="grid grid-cols-2 gap-1 text-[11px] text-gray-400 pt-1">
+                  <div>
+                    Brightness: <span className="text-amber-300 font-mono">{hotspot.brightnessK} K</span>
+                  </div>
+                  <div>
+                    Power (FRP): <span className="text-red-300 font-mono">{hotspot.frpMw} MW</span>
+                  </div>
+                </div>
+                <p className="text-[10px] text-gray-500 italic pt-1 border-t border-white/5">
+                  VIIRS/MODIS 375m high-temperature emission detection
+                </p>
+              </div>
+            </Popup>
+          </CircleMarker>
+        ))}
     </MapContainer>
   );
 

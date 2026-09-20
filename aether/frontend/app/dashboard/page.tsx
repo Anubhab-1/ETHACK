@@ -21,6 +21,8 @@ import { HealthImpactCounter } from "@/components/HealthImpactCounter";
 import { AlertNotificationSystem } from "@/components/AlertNotificationSystem";
 import { AppShell } from "@/components/AppShell";
 import { VoiceController } from "@/components/VoiceController";
+import { TimelineScrubber } from "@/components/TimelineScrubber";
+import { CleanAirRouteModal } from "@/components/CleanAirRouteModal";
 
 
 // Dynamic import for map (client-side only — Leaflet has no SSR)
@@ -109,7 +111,11 @@ export default function DashboardPage() {
   const [satelliteGrid, setSatelliteGrid] = useState<{ lat: number; lon: number; value: number }[]>([]);
   const [satelliteSource, setSatelliteSource] = useState<{ source: string; real_data: boolean; orbit?: string; product_name?: string } | null>(null);
 
-
+  // Timeline Scrubber & Clean Commute States
+  const [timelineOffset, setTimelineOffset] = useState(0);
+  const [commuteModalOpen, setCommuteModalOpen] = useState(false);
+  const [activeCommuteRoute, setActiveCommuteRoute] = useState<{ waypoints: Array<[number, number]>; color: string } | null>(null);
+  const [showHotspots, setShowHotspots] = useState(false);
 
   // AI Strategic Executive Briefing
   const [briefingText, setBriefingText] = useState("");
@@ -441,21 +447,34 @@ export default function DashboardPage() {
   }, [selectedWard, trafficReduction, constructionHalt, industrialRestriction, windSpeed, windDir, isWindOverridden]);
 
   const simulatedHeatmapData = useMemo<HeatmapPoint[]>(() => {
-    if (!simulatedWards) {
-      return heatmapData;
-    }
-    return heatmapData.map((w) => {
-      const simAqi = simulatedWards[w.ward_id];
-      if (simAqi !== undefined) {
-        return {
-          ...w,
-          aqi: simAqi,
-          category: getAQILevel(simAqi).label,
-        };
-      }
-      return w;
+    const baseData = !simulatedWards
+      ? heatmapData
+      : heatmapData.map((w) => {
+          const simAqi = simulatedWards[w.ward_id];
+          if (simAqi !== undefined) {
+            return {
+              ...w,
+              aqi: simAqi,
+              category: getAQILevel(simAqi).label,
+            };
+          }
+          return w;
+        });
+
+    if (timelineOffset === 0) return baseData;
+
+    // Modulate AQI according to timeline offset (simulating diurnal day/night variation & forecast trajectory)
+    return baseData.map((w) => {
+      const diurnalFactor = Math.sin(((timelineOffset % 24) / 24) * 2 * Math.PI) * 0.18;
+      const trendFactor = (timelineOffset / 72) * 0.12;
+      const adjustedAqi = Math.max(25, Math.round(w.aqi * (1 + diurnalFactor + trendFactor)));
+      return {
+        ...w,
+        aqi: adjustedAqi,
+        category: getAQILevel(adjustedAqi).label,
+      };
     });
-  }, [heatmapData, simulatedWards]);
+  }, [heatmapData, simulatedWards, timelineOffset]);
 
   const handleWardClick = useCallback(async (wardId: number) => {
     setSidebarOpen(true);
@@ -801,6 +820,17 @@ export default function DashboardPage() {
               citizenReports={citizenReports}
               showCitizenReports={showCitizenReports}
               onUpvoteReport={handleUpvoteReport}
+              commuteRoute={activeCommuteRoute}
+              showHotspots={showHotspots}
+            />
+          )}
+
+          {/* Interactive 48h to 72h Timeline Scrubber */}
+          {!loading && (
+            <TimelineScrubber
+              currentOffset={timelineOffset}
+              onChangeOffset={setTimelineOffset}
+              city={city}
             />
           )}
 
@@ -1199,6 +1229,38 @@ export default function DashboardPage() {
                     />
                   </div>
 
+                  {/* NASA FIRMS Thermal Hotspots Layer */}
+                  <div className="border-t border-white/5 pt-2 flex items-center justify-between">
+                    <div>
+                      <span className="text-gray-300 text-[11px] font-medium">🔥 NASA Hotspots</span>
+                      <span className="text-[9px] text-red-400/80 ml-1">(FIRMS)</span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={showHotspots}
+                      onChange={(e) => setShowHotspots(e.target.checked)}
+                      className="w-4 h-4 rounded text-red-500 accent-red-500 cursor-pointer"
+                    />
+                  </div>
+
+                  {/* Clean-Air Commute Navigator Action */}
+                  <div className="border-t border-white/5 pt-2 space-y-1">
+                    <button
+                      onClick={() => setCommuteModalOpen(true)}
+                      className="w-full py-1.5 px-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 font-bold text-[10px] flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-lg shadow-emerald-500/10"
+                    >
+                      <span>🧭 Clean-Air Commute</span>
+                    </button>
+                    {activeCommuteRoute && (
+                      <button
+                        onClick={() => setActiveCommuteRoute(null)}
+                        className="text-[9px] text-gray-400 hover:text-red-400 block text-center w-full underline cursor-pointer"
+                      >
+                        ✕ Clear Route Overlay
+                      </button>
+                    )}
+                  </div>
+
                   <div className="pt-2 border-t border-white/5 flex gap-2">
                     <button
                       onClick={() => {
@@ -1581,7 +1643,17 @@ export default function DashboardPage() {
           </Link>
         </div>
       )}
+      {/* Clean-Air Commute Navigator Modal */}
+      <CleanAirRouteModal
+        isOpen={commuteModalOpen}
+        onClose={() => setCommuteModalOpen(false)}
+        city={city}
+        onApplyRouteToMap={(waypoints, color) => {
+          setActiveCommuteRoute({ waypoints, color });
+        }}
+      />
     </div>
     </AppShell>
   );
 }
+
