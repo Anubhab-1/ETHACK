@@ -28,7 +28,7 @@ export const reportsApi = {
     apiFetch<CitizenReport>(`/api/reports/${reportId}`),
 
   optimizeRoutes: (data: {
-    locations: { id: number; lat: number; lon: number; priority?: number }[];
+    locations: { id: number; name?: string; lat: number; lon: number; priority?: number }[];
     n_inspectors?: number;
     time_budget_hours?: number;
   }) =>

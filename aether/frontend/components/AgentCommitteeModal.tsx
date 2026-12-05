@@ -19,6 +19,7 @@ interface AgentCommitteeModalProps {
   wardId: number;
   wardName: string;
   city: string;
+  onDecreeApproved?: (actionId: number) => void;
 }
 
 interface ToolCall {
@@ -96,9 +97,13 @@ export function AgentCommitteeModal({
   wardId,
   wardName,
   city,
+  onDecreeApproved,
 }: AgentCommitteeModalProps) {
   const [hasStarted, setHasStarted] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [deploying, setDeploying] = useState(false);
+  const [deployedActionId, setDeployedActionId] = useState<number | null>(null);
+  const [deployError, setDeployError] = useState<string | null>(null);
   const [customObjective, setCustomObjective] = useState("");
   const [response, setResponse] = useState<SimulationResponse | null>(null);
   const [visibleTurns, setVisibleTurns] = useState<(AgentTurn | DialogueTurn)[]>([]);
@@ -836,21 +841,62 @@ Pursuant to Section 31A of the Air (Prevention and Control of Pollution) Act, 19
 
         {/* Footer actions */}
         {allDone && (
-          <div className="px-6 py-3 border-t border-slate-800 flex items-center justify-between bg-slate-900/50">
+          <div className="px-6 py-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-900/50">
             <div className="text-xs text-slate-500">
               {response?.agent_turns?.reduce((sum, t) => sum + (t.tool_calls?.length ?? 0), 0) ?? 0} tool invocations ·
               {" "}{response?.constitutional_checks?.filter(c => c.status === "PASS").length ?? 0}/5 principles PASS
+              {deployError && <span className="ml-2 text-red-400">· {deployError}</span>}
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {deployedActionId ? (
+                <span className="px-3 py-1.5 bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs rounded-lg font-medium">
+                  ✅ Deployed to Queue (#{deployedActionId})
+                </span>
+              ) : (
+                <button
+                  onClick={async () => {
+                    if (!response) return;
+                    setDeploying(true);
+                    setDeployError(null);
+                    try {
+                      const summaryText =
+                        customObjective.trim() ||
+                        response.agent_turns?.[response.agent_turns.length - 1]?.recommendation ||
+                        `5-Agent Emergency Abatement Order for ${response.ward_name}`;
+                      const created = await api.approveDecree({
+                        ward_id: response.ward_id,
+                        city: response.city,
+                        action_text: summaryText.slice(0, 350),
+                        target_type: "combined_emergency",
+                        priority_score: Math.min(100, Math.max(40, Math.round((response.current_aqi || 150) / 3))),
+                      });
+                      setDeployedActionId(created.id);
+                      onDecreeApproved?.(created.id);
+                    } catch (err: unknown) {
+                      setDeployError(
+                        err instanceof Error && err.message.includes("401")
+                          ? "Sign in as Commissioner to deploy"
+                          : "Commissioner role required to deploy"
+                      );
+                    } finally {
+                      setDeploying(false);
+                    }
+                  }}
+                  disabled={deploying}
+                  className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {deploying ? "Deploying..." : "⚖️ Approve & Deploy Decree"}
+                </button>
+              )}
               <button
                 onClick={handlePrint}
-                className="px-4 py-1.5 bg-slate-700 hover:bg-slate-600 text-white text-xs rounded-lg transition-colors"
+                className="px-4 py-1.5 bg-slate-700 hover:bg-slate-600 text-white text-xs rounded-lg transition-colors cursor-pointer"
               >
                 🖨️ Print
               </button>
               <button
                 onClick={onClose}
-                className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs rounded-lg transition-colors"
+                className="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs rounded-lg transition-colors cursor-pointer"
               >
                 Close
               </button>

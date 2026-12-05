@@ -8,6 +8,7 @@ import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { LayoutDashboard, TrendingUp, BarChart2, Building2, MessageSquare, Hexagon } from "lucide-react";
 import { api, LiveAQIPoint } from "@/lib/api";
+import { InteractiveOrb3D, MotionCard } from "@/components/MotionPrimitives";
 
 const CITIES = ["Kolkata", "Delhi", "Mumbai"];
 
@@ -29,24 +30,24 @@ const FEATURES = [
   {
     icon: "📈",
     title: "72-Hour AI Forecast",
-    desc: "Hyperlocal LSTM-based predictions with policy intervention simulation. See AQI drop before you act.",
-    href: "/forecast",
+    desc: "Hyperlocal XGBoost & ST-GCN predictions with policy intervention simulation. See AQI drop before you act.",
+    href: "/analytics",
     badge: "AI",
     badgeColor: "bg-blue-500",
   },
   {
     icon: "⚡",
     title: "Enforcement Command",
-    desc: "Priority-ranked enforcement actions, GPS dispatch routing, multi-channel alert broadcasting to 10K+ recipients.",
-    href: "/enforcement",
+    desc: "Priority-ranked enforcement actions, GPS dispatch routing, multi-channel alert broadcasting, and audit trail.",
+    href: "/operations",
     badge: "ACTION",
     badgeColor: "bg-orange-500",
   },
   {
     icon: "🏙️",
     title: "Multi-City Analytics",
-    desc: "Simultaneous Kolkata / Delhi / Mumbai monitoring with comparative AQI distribution and policy benchmarking.",
-    href: "/compare",
+    desc: "Simultaneous Kolkata / Delhi / Mumbai monitoring with comparative AQI distribution and causal impact.",
+    href: "/analytics",
     badge: "COMPARE",
     badgeColor: "bg-purple-500",
   },
@@ -54,15 +55,15 @@ const FEATURES = [
     icon: "💬",
     title: "Public Advisory AI",
     desc: "Multilingual (English/Hindi/Bengali) conversational advisory for citizens. Pinned location-aware health guidance.",
-    href: "/advisory",
+    href: "/citizen",
     badge: "NLP",
     badgeColor: "bg-rose-500",
   },
   {
     icon: "🤖",
     title: "AI Agent Committee",
-    desc: "Multi-agent policy debate: Health Officer, Traffic Director, and Climate Scientist deliberate over ward-specific decrees.",
-    href: "/dashboard",
+    desc: "5-agent constitutional policy debate: Meteorological, Traffic, Industrial, Health, and Logistics deliberate over decrees.",
+    href: "/operations",
     badge: "AGENTS",
     badgeColor: "bg-amber-500",
   },
@@ -416,27 +417,16 @@ export default function LandingPage() {
                 </div>
               </div>
 
-              {/* Centerpiece AQI Radar Ring */}
-              <div className="flex items-center gap-5 py-3">
-                <div className="relative flex items-center justify-center flex-none">
-                  <div
-                    className="absolute inset-0 rounded-full animate-ping opacity-20"
-                    style={{ backgroundColor: activeCat.color }}
-                  />
-                  {activeAvg !== null ? (
-                    <AQIOrb aqi={activeAvg} size={96} />
-                  ) : (
-                    <div className="w-24 h-24 rounded-full bg-gray-800 animate-pulse" />
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs text-slate-400 font-mono uppercase">{activeCity} Average</div>
-                  <div className="text-2xl font-black tracking-tight mt-0.5" style={{ color: activeCat.color }}>
-                    {activeCat.label}
-                  </div>
-                  <div className="text-xs text-slate-500 mt-1">
-                    {activeStations.length} active CPCB / WAQI monitors
-                  </div>
+              {/* Centerpiece Interactive 3D Atmospheric Orb */}
+              <div className="py-2">
+                <InteractiveOrb3D
+                  city={activeCity}
+                  aqi={activeAvg}
+                  category={activeCat.label}
+                  color={activeCat.color}
+                />
+                <div className="text-center text-xs text-slate-500 mt-1">
+                  {activeStations.length} active CPCB / WAQI monitors · Move pointer to tilt
                 </div>
               </div>
 
@@ -565,7 +555,7 @@ export default function LandingPage() {
             { value: stats.peopleMonitored, suffix: "+", label: "People Monitored", sub: "Across 3 megacities" },
             { value: stats.criticalWards, suffix: "", label: "Critical Wards", sub: "AQI > 300 flagged" },
             { value: stats.totalStations, suffix: "", label: "CPCB Stations", sub: "Real-time data feeds" },
-            { value: stats.accuracy, suffix: "%", label: "Forecast Accuracy", sub: "72-hour LSTM model" },
+            { value: stats.accuracy, suffix: "%", label: "Forecast Accuracy", sub: "72-hour XGBoost model" },
           ].map((stat) => (
             <div key={stat.label} className="space-y-1">
               <p className="text-3xl sm:text-4xl font-black text-orange-400">
@@ -591,28 +581,26 @@ export default function LandingPage() {
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {FEATURES.map((f) => (
-              <Link
-                key={f.title}
-                href={f.href}
-                className="group p-6 rounded-2xl bg-gray-900/60 border border-white/6 hover:border-orange-500/40 hover:bg-orange-500/5 transition-all duration-300 hover:-translate-y-1 hover:shadow-2xl hover:shadow-orange-500/10 block"
-              >
-                <div className="flex items-start justify-between mb-4">
-                  <span className="text-3xl">{f.icon}</span>
-                  <span
-                    className={`text-[10px] font-black px-2 py-0.5 rounded-full text-white uppercase tracking-wider ${f.badgeColor}`}
-                  >
-                    {f.badge}
-                  </span>
-                </div>
-                <h3 className="font-bold text-gray-100 mb-2 group-hover:text-orange-300 transition-colors">
-                  {f.title}
-                </h3>
-                <p className="text-sm text-gray-500 leading-relaxed">{f.desc}</p>
-                <p className="text-xs text-orange-500 mt-4 font-semibold group-hover:gap-3 transition-all">
-                  Explore →
-                </p>
-              </Link>
+            {FEATURES.map((f, idx) => (
+              <MotionCard key={f.title} delay={idx * 0.05} className="p-6">
+                <Link href={f.href} className="group block">
+                  <div className="flex items-start justify-between mb-4">
+                    <span className="text-3xl">{f.icon}</span>
+                    <span
+                      className={`text-[10px] font-black px-2 py-0.5 rounded-full text-white uppercase tracking-wider ${f.badgeColor}`}
+                    >
+                      {f.badge}
+                    </span>
+                  </div>
+                  <h3 className="font-bold text-gray-100 mb-2 group-hover:text-orange-300 transition-colors">
+                    {f.title}
+                  </h3>
+                  <p className="text-sm text-gray-500 leading-relaxed">{f.desc}</p>
+                  <p className="text-xs text-orange-500 mt-4 font-semibold group-hover:translate-x-1 transition-transform">
+                    Explore →
+                  </p>
+                </Link>
+              </MotionCard>
             ))}
           </div>
         </div>

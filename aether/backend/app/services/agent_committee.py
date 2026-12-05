@@ -785,9 +785,14 @@ def synthesize_decree(
     Municipal Commissioner synthesizes all agent outputs into final decree.
     Constitutional checks pass/warn/fail are appended for transparency.
     """
+    from app.api.aqi import aqi_to_category
+    from app.config import get_settings
+
+    settings = get_settings()
     wind_speed = weather.wind_speed if weather and weather.wind_speed else 5.5
     wind_dir = weather.wind_dir if weather and weather.wind_dir else 210.0
     now_str = datetime.utcnow().strftime("%d %B %Y, %H:%M UTC")
+    aqi_cat = aqi_to_category(aqi)
 
     # Build action list from agent recommendations
     actions = []
@@ -852,12 +857,59 @@ def synthesize_decree(
     if custom_objective:
         objective_block = f"\n**Special Directive:** {custom_objective}\n"
 
+    # If OpenAI API key is configured (and not in testing), synthesize a tailored executive decree via LLM
+    if settings.openai_api_key and (settings.app_env or "").lower() != "testing":
+        try:
+            from openai import OpenAI
+
+            client = OpenAI(
+                api_key=settings.openai_api_key,
+                base_url=settings.openai_api_base or None,
+                timeout=12.0,
+            )
+            agent_briefs = "\n".join(
+                f"- {t.agent}: {t.recommendation} (Evidence: {t.observation})"
+                for t in agent_turns
+            )
+            causal_note = (
+                f"Causal ATE: {causal_evidence.ate_ugm3:.1f} ug/m3, p={causal_evidence.p_value:.3f}, savings Rs {causal_evidence.health_savings_lakhs:.1f} lakh."
+                if causal_evidence
+                else "No historical causal control available."
+            )
+            prompt = (
+                f"Target: Ward #{ward.ward_no} {ward.name}, {ward.city}. Current AQI: {round(aqi)} ({aqi_cat}).\n"
+                f"Weather: Wind {wind_speed:.1f} km/h at {wind_dir:.0f} deg.\n"
+                f"Custom Commissioner Directive: {custom_objective or 'Standard emergency abatement'}\n"
+                f"Constitutional Checks: {constitutional_summary}\n"
+                f"{causal_note}\n"
+                f"5 Specialist Agent Findings:\n{agent_briefs}\n\n"
+                "Draft a concise, legally defensible Markdown Municipal Enforcement Order under Air Act 1981 Section 31A. "
+                "Include Ordered Interventions, Legal Authority, and an Execution Timeline table. Use only the provided numbers."
+            )
+            resp = client.chat.completions.create(
+                model=getattr(settings, "openai_model", None) or "gpt-4o-mini",
+                messages=[
+                    {
+                        "role": "system",
+                        "content": "You are the Municipal Air Quality Commissioner synthesizing 5 specialist agent briefs into an official statutory order.",
+                    },
+                    {"role": "user", "content": prompt},
+                ],
+                temperature=0.2,
+                max_tokens=700,
+            )
+            llm_text = (resp.choices[0].message.content or "").strip()
+            if llm_text:
+                return llm_text
+        except Exception as e:
+            logger.warning(f"LLM decree synthesis failed, using structured deterministic order: {e}")
+
     decree = f"""### 📜 AETHER MUNICIPAL TACTICAL ENFORCEMENT ORDER
 *Issued by 5-Agent Constitutional Committee | {now_str}*
 {objective_block}
 ---
 **Target:** Ward #{ward.ward_no} — {ward.name}, {ward.city}
-**Current AQI:** {round(aqi)} (Critical)
+**Current AQI:** {round(aqi)} ({aqi_cat})
 **Meteorological Context:** Wind {wind_speed:.1f} km/h at {wind_dir:.0f}° — pollution transport confirmed
 
 ### ⚖️ Constitutional Compliance

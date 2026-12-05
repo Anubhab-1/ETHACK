@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { AppShell } from "@/components/AppShell";
 import { useAether } from "@/lib/AetherContext";
 import { api, EnforcementAction, EnforcementStats } from "@/lib/api";
@@ -22,9 +23,22 @@ import {
   Lock,
   Camera,
   X,
+  Navigation,
 } from "lucide-react";
 
 type OpsTab = "queue" | "dispatch" | "committee" | "audit";
+
+const DispatchRouteMap = dynamic(
+  () => import("@/components/DispatchRouteMap").then((m) => m.DispatchRouteMap),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="h-[300px] rounded-xl border border-white/10 bg-white/[0.02] flex items-center justify-center text-xs text-slate-500">
+        Loading Dispatch Route Map...
+      </div>
+    ),
+  }
+);
 
 export default function OperationsPage() {
   const { city, selectedWardId, selectedWardName, authUser, isCommissioner, isOfficerOrAbove, openAuthModal } = useAether();
@@ -37,10 +51,12 @@ export default function OperationsPage() {
   const [toast, setToast] = useState<string | null>(null);
 
   // Field dispatch state
+  const [nInspectors, setNInspectors] = useState<number>(2);
+  const [timeBudgetHours, setTimeBudgetHours] = useState<number>(4);
   const [routes, setRoutes] = useState<
     Array<{
       inspector_id: number;
-      stops: Array<{ site_id: number; name: string; priority: number }>;
+      stops: Array<{ site_id: number; name: string; lat: number; lon: number; priority: number }>;
       stop_count: number;
       distance_km: number;
       estimated_duration_mins: number;
@@ -203,20 +219,28 @@ export default function OperationsPage() {
     }
   };
 
-  const handleOptimizeRoutes = async () => {
+  const handleOptimizeRoutes = async (inspectorsCount = nInspectors, budgetHours = timeBudgetHours) => {
     setRoutingLoading(true);
     try {
-      const wards = await api.wards(city);
-      const topWards = wards.slice(0, 8);
+      const heatmap = await api.heatmap(city);
+      const topWards = [...heatmap]
+        .sort((a, b) => (b.aqi || 0) - (a.aqi || 0))
+        .slice(0, 8);
+      if (topWards.length < 2) {
+        setRoutes([]);
+        showToast("Not enough ward coordinates to optimize routes.");
+        return;
+      }
       const res = await api.optimizeRoutes({
-        locations: topWards.map((w, idx) => ({
-          id: w.id,
+        locations: topWards.map((w) => ({
+          id: w.ward_id,
+          name: `${w.ward_name} (AQI ${Math.round(w.aqi)})`,
           lat: w.lat,
           lon: w.lon,
-          priority: Math.max(1, 10 - idx),
+          priority: Math.max(1, Math.round((w.aqi || 100) / 10)),
         })),
-        n_inspectors: 2,
-        time_budget_hours: 4,
+        n_inspectors: inspectorsCount,
+        time_budget_hours: budgetHours,
       });
       setRoutes(res.routes || []);
     } catch {
@@ -227,7 +251,11 @@ export default function OperationsPage() {
   };
 
   useEffect(() => {
-    if (tab === "dispatch" && routes.length === 0) {
+    setRoutes([]);
+  }, [city]);
+
+  useEffect(() => {
+    if (tab === "dispatch") {
       handleOptimizeRoutes();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -407,19 +435,19 @@ export default function OperationsPage() {
         {/* Stats Strip */}
         {stats && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/10">
+            <div className="p-3.5 rounded-xl surface-card">
               <div className="text-[11px] text-slate-400">Open Actions</div>
               <div className="text-2xl font-bold text-white font-mono mt-0.5">{stats.open}</div>
             </div>
-            <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/10">
+            <div className="p-3.5 rounded-xl surface-card">
               <div className="text-[11px] text-slate-400">Deployed</div>
               <div className="text-2xl font-bold text-amber-400 font-mono mt-0.5">{stats.deployed}</div>
             </div>
-            <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/10">
+            <div className="p-3.5 rounded-xl surface-card">
               <div className="text-[11px] text-slate-400">Resolved</div>
               <div className="text-2xl font-bold text-emerald-400 font-mono mt-0.5">{stats.resolved}</div>
             </div>
-            <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/10">
+            <div className="p-3.5 rounded-xl surface-card">
               <div className="text-[11px] text-slate-400">Total Logged</div>
               <div className="text-2xl font-bold text-orange-400 font-mono mt-0.5">{stats.total}</div>
             </div>
@@ -549,22 +577,70 @@ export default function OperationsPage() {
         {/* TAB 2: FIELD DISPATCH */}
         {tab === "dispatch" && (
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs text-slate-400">
-                OR-Tools Vehicle Routing across priority wards in {city}.
+                OR-Tools Vehicle Routing across highest-AQI priority wards in {city}.
               </p>
-              <button
-                onClick={handleOptimizeRoutes}
-                disabled={routingLoading}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-white text-xs font-semibold cursor-pointer"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${routingLoading ? "animate-spin" : ""}`} />
-                <span>Optimize Routes</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex items-center gap-1.5 text-xs text-slate-400">
+                  <span>Units:</span>
+                  <select
+                    value={nInspectors}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setNInspectors(val);
+                      handleOptimizeRoutes(val, timeBudgetHours);
+                    }}
+                    className="px-2 py-1 rounded-lg bg-white/5 border border-white/10 text-xs text-white"
+                  >
+                    {[1, 2, 3, 4].map((n) => (
+                      <option key={n} value={n} className="bg-gray-950">{n}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="flex items-center gap-1.5 text-xs text-slate-400">
+                  <span>Shift:</span>
+                  <select
+                    value={timeBudgetHours}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setTimeBudgetHours(val);
+                      handleOptimizeRoutes(nInspectors, val);
+                    }}
+                    className="px-2 py-1 rounded-lg bg-white/5 border border-white/10 text-xs text-white"
+                  >
+                    {[2, 4, 6, 8].map((h) => (
+                      <option key={h} value={h} className="bg-gray-950">{h}h</option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  onClick={() => handleOptimizeRoutes()}
+                  disabled={routingLoading}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-500 hover:bg-orange-400 text-white text-xs font-semibold cursor-pointer"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${routingLoading ? "animate-spin" : ""}`} />
+                  <span>Optimize Routes</span>
+                </button>
+              </div>
             </div>
 
+            <DispatchRouteMap routes={routes} city={city} />
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {routes.map((r) => (
+              {routes.map((r) => {
+                const mapsUrl =
+                  r.stops.length > 0
+                    ? `https://www.google.com/maps/dir/?api=1&destination=${r.stops[r.stops.length - 1].lat},${r.stops[r.stops.length - 1].lon}${
+                        r.stops.length > 1
+                          ? `&waypoints=${r.stops
+                              .slice(0, -1)
+                              .map((s) => `${s.lat},${s.lon}`)
+                              .join("|")}`
+                          : ""
+                      }`
+                    : null;
+                return (
                 <div key={r.inspector_id} className="p-4 rounded-xl bg-white/[0.02] border border-white/10 space-y-3">
                   <div className="flex items-center justify-between border-b border-white/5 pb-2">
                     <span className="text-sm font-bold text-white">Inspector Unit #{r.inspector_id}</span>
@@ -577,8 +653,23 @@ export default function OperationsPage() {
                         <Clock className="w-3.5 h-3.5 text-emerald-400" />
                         {r.estimated_duration_mins}m
                       </span>
+                      {mapsUrl && (
+                        <a
+                          href={mapsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center gap-1 px-2 py-0.5 rounded bg-sky-500/15 border border-sky-500/30 text-sky-300 hover:bg-sky-500/25 font-sans text-[11px]"
+                          title="Open multi-stop route in Google Maps"
+                        >
+                          <Navigation className="w-3 h-3" />
+                          <span>Navigate</span>
+                        </a>
+                      )}
                     </div>
                   </div>
+                  {r.stops.length === 0 ? (
+                    <p className="text-xs text-slate-500 py-2">Standby — no additional stops needed within shift budget.</p>
+                  ) : (
                   <ol className="space-y-1.5">
                     {r.stops.map((st, idx) => (
                       <li key={`${st.site_id}-${idx}`} className="flex items-center justify-between text-xs">
@@ -590,8 +681,10 @@ export default function OperationsPage() {
                       </li>
                     ))}
                   </ol>
+                  )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -700,6 +793,10 @@ export default function OperationsPage() {
         wardId={targetWardId}
         wardName={targetWardLabel}
         city={city}
+        onDecreeApproved={(actionId) => {
+          showToast(`Decree approved & deployed as Action #${actionId}.`);
+          loadQueue();
+        }}
       />
 
       {broadcastAction && (

@@ -354,6 +354,7 @@ class AgentSimulationResponse(BaseModel):
 
 class InspectorLocation(BaseModel):
     id: int
+    name: Optional[str] = None
     lat: float
     lon: float
     priority: Optional[float] = 0.0

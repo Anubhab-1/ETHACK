@@ -11,6 +11,7 @@ import { usePathname } from "next/navigation";
 import { api, isUsingMockData, logoutUser, AuthUser } from "@/lib/api";
 import { useAether, SUPPORTED_CITIES } from "@/lib/AetherContext";
 import { AuthModal } from "@/components/AuthModal";
+import { PageTransition } from "@/components/MotionPrimitives";
 import {
   LayoutDashboard,
   Shield,
@@ -478,31 +479,130 @@ export function AppShell({ children, city: propCity, liveAQI }: AppShellProps) {
       )}
 
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        <div className="flex md:hidden items-center gap-3 px-4 py-3 border-b border-white/10 bg-gray-950/95 backdrop-blur-xl flex-none z-[1100]">
+        <div className="flex md:hidden items-center gap-2 px-3 py-2.5 border-b border-white/10 bg-gray-950/95 backdrop-blur-xl flex-none z-[1100]">
           <button
             onClick={() => setMobileOpen(true)}
             className="p-2 rounded-xl bg-orange-500/20 text-orange-400 border border-orange-500/30 hover:bg-orange-500 hover:text-white transition-all shadow-md flex items-center justify-center cursor-pointer active:scale-95"
             title="Open menu"
             aria-label="Open menu"
           >
-            <Menu size={20} strokeWidth={2.5} />
+            <Menu size={18} strokeWidth={2.5} />
           </button>
-          <div className="flex items-center gap-2 flex-1">
-            <Hexagon size={20} className="text-orange-500" strokeWidth={2} fill="rgba(249,115,22,0.15)" />
-            <span className="font-black text-white text-base tracking-tight">AETHER</span>
-          </div>
+          <Link href="/" className="flex items-center gap-1.5 flex-1 min-w-0">
+            <Hexagon size={18} className="text-orange-500 shrink-0" strokeWidth={2} fill="rgba(249,115,22,0.15)" />
+            <span className="font-black text-white text-sm tracking-tight truncate">AETHER</span>
+          </Link>
+          <select
+            value={city}
+            onChange={(e) => setCity(e.target.value)}
+            aria-label="Select City"
+            className="px-2 py-1 rounded-lg bg-white/5 border border-white/10 text-[11px] font-medium text-slate-200 cursor-pointer"
+          >
+            {SUPPORTED_CITIES.map((c) => (
+              <option key={c} value={c} className="bg-gray-950">{c}</option>
+            ))}
+          </select>
+          <button
+            onClick={toggleTheme}
+            className="p-1.5 rounded-lg border border-white/10 text-slate-300 hover:text-orange-400 cursor-pointer"
+            title={theme === "dark" ? "Light mode" : "Dark mode"}
+            aria-label="Toggle theme"
+          >
+            {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
+          </button>
           {resolvedAQI !== null && resolvedAQI !== undefined && (
-            <span className="text-xs font-black px-2.5 py-1 rounded-lg border font-mono shadow-sm" style={{ color: aqiColor, background: `${aqiColor}18`, borderColor: `${aqiColor}44` }}>
-              AQI {resolvedAQI}
+            <span className="text-[11px] font-black px-2 py-1 rounded-lg border font-mono shadow-sm shrink-0" style={{ color: aqiColor, background: `${aqiColor}18`, borderColor: `${aqiColor}44` }}>
+              {resolvedAQI}
             </span>
           )}
         </div>
 
-        <main className="flex-1 overflow-y-auto overflow-x-hidden pb-16 md:pb-0">{children}</main>
+        {/* ── Desktop / Laptop Top Context & Quick-Jump Bar ── */}
+        <header className="hidden md:flex items-center justify-between gap-4 px-5 py-2 border-b border-white/10 bg-gray-950/90 backdrop-blur-md flex-none z-[900]">
+          <div className="flex items-center gap-2 text-xs">
+            <Link href="/" className="text-slate-400 hover:text-white font-medium transition-colors">
+              AETHER
+            </Link>
+            <span className="text-slate-600">/</span>
+            <span className="font-semibold text-white">
+              {pathname === "/"
+                ? "Overview"
+                : pathname.startsWith("/dashboard")
+                  ? "Live Air Map"
+                  : pathname.startsWith("/operations")
+                    ? "Operations & Dispatch"
+                    : pathname.startsWith("/analytics")
+                      ? "Analytics & Forecast"
+                      : pathname.startsWith("/citizen")
+                        ? "Citizen & Advisory Hub"
+                        : pathname.replace("/", "")}
+            </span>
+            {resolvedAQI !== null && resolvedAQI !== undefined && (
+              <span
+                className="ml-2 text-[11px] font-mono font-bold px-2 py-0.5 rounded-full border"
+                style={{ color: aqiColor, background: `${aqiColor}15`, borderColor: `${aqiColor}38` }}
+              >
+                {city} · AQI {resolvedAQI} ({aqiLabel})
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <div className="flex items-center rounded-lg bg-white/[0.03] border border-white/10 p-0.5">
+              {SUPPORTED_CITIES.map((c) => (
+                <button
+                  key={c}
+                  onClick={() => setCity(c)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                    city === c
+                      ? "bg-orange-500/20 text-orange-400 font-semibold"
+                      : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={toggleTheme}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-white/10 hover:border-orange-500/40 text-[11px] text-slate-300 hover:text-orange-400 transition-colors cursor-pointer"
+              title={theme === "dark" ? "Switch to Light Operational Theme" : "Switch to Dark Control Room Theme"}
+            >
+              {theme === "dark" ? <Sun size={13} /> : <Moon size={13} />}
+              <span>{theme === "dark" ? "Light" : "Dark"}</span>
+            </button>
+            {authUser ? (
+              <span className="text-[11px] px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/10 text-slate-200 font-medium">
+                {authUser.name} · <span className="text-orange-400 uppercase text-[10px]">{authUser.role.replace("_", " ")}</span>
+              </span>
+            ) : (
+              <button
+                onClick={() => setAuthModalOpen(true)}
+                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-orange-500/15 hover:bg-orange-500/25 border border-orange-500/30 text-[11px] font-semibold text-orange-300 cursor-pointer"
+              >
+                <LogIn size={12} />
+                <span>Sign In</span>
+              </button>
+            )}
+          </div>
+        </header>
+
+        <main className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pb-16 md:pb-0">
+          <PageTransition
+            key={pathname}
+            className={pathname.startsWith("/dashboard") ? "h-full w-full" : "min-h-full w-full"}
+          >
+            {children}
+          </PageTransition>
+        </main>
 
         {/* ── Mobile Bottom Navigation Bar (Phone Screens) ── */}
-        <div className="fixed bottom-0 left-0 right-0 z-[9999] md:hidden bg-gray-950/95 backdrop-blur-xl border-t border-white/10 px-2 py-1 flex items-center justify-around shadow-2xl pointer-events-auto">
+        <nav
+          aria-label="Mobile Navigation"
+          className="fixed bottom-0 left-0 right-0 z-[9999] md:hidden bg-gray-950/95 backdrop-blur-xl border-t border-white/10 px-1.5 pt-1.5 pb-[max(0.35rem,env(safe-area-inset-bottom))] flex items-center justify-around shadow-2xl pointer-events-auto"
+        >
           {[
+            { href: "/", icon: Home, label: "Home" },
             { href: "/dashboard", icon: LayoutDashboard, label: "Map" },
             ...(isOfficerOrAbove ? [{ href: "/operations", icon: Shield, label: "Ops" }] : []),
             { href: "/analytics", icon: BarChart2, label: "Analytics" },
@@ -514,8 +614,11 @@ export function AppShell({ children, city: propCity, liveAQI }: AppShellProps) {
               <Link
                 key={navItem.href}
                 href={navItem.href}
-                className={`flex flex-col items-center gap-0.5 px-2 py-1 rounded-lg transition-colors ${
-                  isActive ? "text-orange-400 font-bold" : "text-slate-500 hover:text-slate-300"
+                aria-current={isActive ? "page" : undefined}
+                className={`flex flex-col items-center gap-0.5 px-2.5 py-1 rounded-xl transition-colors ${
+                  isActive
+                    ? "text-orange-400 bg-orange-500/10 font-bold"
+                    : "text-slate-400 hover:text-slate-200"
                 }`}
               >
                 <IconComponent size={18} strokeWidth={isActive ? 2.5 : 1.8} />
@@ -523,7 +626,7 @@ export function AppShell({ children, city: propCity, liveAQI }: AppShellProps) {
               </Link>
             );
           })}
-        </div>
+        </nav>
       </div>
 
       <AuthModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} />
