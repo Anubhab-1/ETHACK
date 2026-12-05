@@ -1,0 +1,244 @@
+export interface LiveAQIPoint {
+  station_id: number;
+  station_code: string;
+  name: string;
+  lat: number;
+  lon: number;
+  city: string;
+  aqi: number | null;
+  category: string | null;
+  pm25: number | null;
+  pm10: number | null;
+  measured_at: string | null;
+}
+
+export interface HeatmapPoint {
+  ward_id: number;
+  ward_no: number;
+  ward_name: string;
+  lat: number;
+  lon: number;
+  aqi: number;
+  category: string;
+}
+
+export interface WardDetail {
+  id: number;
+  ward_no: number;
+  name: string;
+  city: string;
+  lat: number;
+  lon: number;
+  population: number | null;
+  school_count: number;
+  hospital_count: number;
+  elderly_percentage: number;
+  child_percentage: number;
+  low_income_percentage: number;
+  svi_index: number;
+  aqi: number | null;
+  category: string | null;
+  primary_source: string | null;
+  attribution: Record<string, number> | null;
+  geojson: string | null;
+}
+
+export interface ForecastPoint {
+  forecast_for: string;
+  horizon_hours: number;
+  predicted_aqi: number;
+  predicted_category: string;
+  confidence_lower: number | null;
+  confidence_upper: number | null;
+  temp_c?: number | null;
+  wind_speed?: number | null;
+  method?: string;
+}
+
+export interface ForecastResponse {
+  ward_id: number;
+  ward_name: string;
+  ward_no: number;
+  lat: number;
+  lon: number;
+  current_aqi: number;
+  forecasts: ForecastPoint[];
+  feature_attribution?: Record<string, number> | null;
+}
+
+export interface TrainingJobResponse {
+  city: string;
+  job_id: string;
+  status: string;
+  message: string;
+  created_at?: string;
+  updated_at?: string;
+  results?: Record<string, any> | null;
+}
+
+export interface AttributionResponse {
+  ward_id: number;
+  ward_name: string;
+  breakdown: Record<string, number>;
+  primary_source: string;
+  confidence: number;
+  explanation: string;
+}
+
+export interface EnforcementAction {
+  id: number;
+  ward_id: number;
+  ward_name: string;
+  ward_no: number;
+  ward_lat: number;
+  ward_lon: number;
+  city: string;
+  priority_score: number;
+  action_text: string;
+  target_type: string;
+  status: string;
+  created_at: string;
+  detected_at?: string;
+  acknowledged_at?: string;
+  resolved_at?: string;
+  evidence_notes?: string;
+  evidence_photo_url?: string;
+  evidence_severity?: string;
+}
+
+export interface EnforcementStats {
+  open: number;
+  deployed: number;
+  resolved: number;
+  total: number;
+}
+
+export interface AdvisoryResponse {
+  answer: string;
+  aqi: number | null;
+  category: string | null;
+  language: string;
+  session_id: string;
+}
+
+export interface CityInfo {
+  id: string;
+  name: string;
+  lat: number;
+  lon: number;
+  station_count: number;
+}
+
+export interface CitizenReport {
+  id: number;
+  ward_id: number;
+  city: string;
+  reporter_name: string;
+  report_type: string;
+  description: string;
+  severity: string;
+  lat: number;
+  lon: number;
+  status: string;
+  upvote_count: number;
+  photo_url?: string;
+  created_at: string;
+  ward_name?: string;
+}
+
+export interface CitizenReportInput {
+  ward_id: number;
+  city: string;
+  reporter_name?: string;
+  report_type: string;
+  description: string;
+  severity?: string;
+  lat: number;
+  lon: number;
+  photo_url?: string;
+}
+
+export interface SubscriptionInput {
+  city: string;
+  ward_id: number;
+  phone_number?: string;
+  email?: string;
+  language?: string;
+  notify_level?: string;
+}
+
+export interface SubscriptionResponse {
+  id: number;
+  city: string;
+  ward_id: number;
+  phone_number?: string;
+  email?: string;
+  language: string;
+  notify_level: string;
+  created_at: string;
+}
+
+
+export interface TimelineResponse {
+  city: string;
+  offset_hours: number;
+  source: string;
+  target_time: string;
+  wards: HeatmapPoint[];
+}
+
+export interface FirmsHotspot {
+  id: string;
+  lat: number;
+  lon: number;
+  brightnessK: number;
+  frpMw: number;
+  confidence: number;
+  location: string;
+  type: string;
+  detected_at?: string;
+}
+
+export interface FirmsHotspotsResponse {
+  city: string;
+  source: string;
+  count: number;
+  hotspots: FirmsHotspot[];
+}
+
+export interface CleanRouteLeg {
+  durationMins: number;
+  distanceKm: number;
+  avgAqi: number;
+  inhaledDoseUg: number;
+  via: string;
+  waypoints: Array<[number, number]>;
+}
+
+export interface CleanRouteResponse {
+  city: string;
+  source: string;
+  fastest_route: CleanRouteLeg | null;
+  clean_route: CleanRouteLeg | null;
+}
+
+export interface NotificationAuditItem {
+  id: number;
+  action_id: number | null;
+  ward_id: number;
+  ward_name: string;
+  channel: string;
+  recipient_count: number;
+  confirmed_count: number;
+  delivery_status: string;
+  message_preview: string;
+  provider_ref: string | null;
+  sent_at: string | null;
+}
+
+export interface AuthUser {
+  email: string;
+  role: string;
+  name: string;
+}
+

@@ -7,8 +7,6 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import { api, API_BASE, LiveAQIPoint, HeatmapPoint, WardDetail, ForecastPoint, AttributionResponse } from "@/lib/api";
 import { useAether } from "@/lib/AetherContext";
 import { AQIBadge } from "@/components/AQIBadge";
@@ -24,6 +22,8 @@ import { AppShell } from "@/components/AppShell";
 import { VoiceController } from "@/components/VoiceController";
 import { TimelineScrubber } from "@/components/TimelineScrubber";
 import { CleanAirRouteModal } from "@/components/CleanAirRouteModal";
+import { BriefingModal } from "@/components/dashboard/BriefingModal";
+import { MapLayersPanel } from "@/components/dashboard/MapLayersPanel";
 
 
 // Dynamic import for map (client-side only — Leaflet has no SSR)
@@ -238,7 +238,8 @@ export default function DashboardPage() {
       ? API_BASE.replace(/^http/, "ws")
       : `${window.location.protocol.replace(/^http/, "ws")}//${window.location.host}${API_BASE}`;
     
-    const wsUrl = `${wsBase}/api/ws/live?city=${encodeURIComponent(city)}`;
+    const wsToken = typeof window !== "undefined" ? localStorage.getItem("aether_auth_token") : null;
+    const wsUrl = `${wsBase}/api/ws/live?city=${encodeURIComponent(city)}${wsToken ? `&token=${encodeURIComponent(wsToken)}` : ""}`;
     console.log(`[AETHER WS] Connecting to: ${wsUrl}`);
     
     let socket: WebSocket | null = null;
@@ -890,61 +891,20 @@ export default function DashboardPage() {
 
 
           {/* AI Strategic Executive Briefing Modal */}
-          {briefingOpen && (
-            <div className="fixed inset-0 z-[1200] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-              <div className="glass-card p-5 w-full max-w-xl max-h-[85vh] overflow-y-auto border border-white/10 shadow-2xl flex flex-col gap-3 rounded-2xl animate-slide-up bg-gray-950">
-                <div className="flex items-center justify-between border-b border-white/5 pb-3">
-                  <h3 className="font-bold text-sm text-orange-400 uppercase tracking-wider flex items-center gap-2">
-                    ✨ AI Strategic Briefing
-                  </h3>
-                  <button
-                    onClick={() => {
-                      setBriefingOpen(false);
-                      if (typeof window !== "undefined" && window.speechSynthesis) {
-                        window.speechSynthesis.cancel();
-                        setSpeaking(false);
-                      }
-                    }}
-                    className="text-gray-500 hover:text-gray-300 text-sm p-1"
-                  >
-                    ✕
-                  </button>
-                </div>
-
-                {briefingLoading ? (
-                  <div className="py-12 text-center text-xs text-gray-500 space-y-2">
-                    <div className="w-6 h-6 border-2 border-orange-500 border-t-transparent rounded-full animate-spin mx-auto" />
-                    <p>Synthesizing strategic parameters...</p>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    <div className="text-xs text-gray-300 leading-relaxed prose prose-invert prose-xs max-w-none
-                      [&_h1]:text-orange-400 [&_h1]:text-sm [&_h1]:font-bold [&_h1]:uppercase [&_h1]:tracking-wider [&_h1]:mb-2
-                      [&_h2]:text-orange-300 [&_h2]:text-xs [&_h2]:font-semibold [&_h2]:mb-1
-                      [&_h3]:text-slate-300 [&_h3]:text-xs [&_h3]:font-semibold
-                      [&_strong]:text-white [&_strong]:font-bold
-                      [&_ul]:space-y-1 [&_li]:text-gray-300 [&_li]:text-xs
-                      [&_p]:text-gray-300 [&_p]:text-xs [&_p]:leading-relaxed
-                      [&_code]:bg-slate-800 [&_code]:px-1 [&_code]:rounded [&_code]:text-orange-300 [&_code]:font-mono [&_code]:text-[10px]">
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>{briefingText}</ReactMarkdown>
-                    </div>
-                    <div className="flex gap-2 pt-3 border-t border-white/5">
-                      <button
-                        onClick={() => handleSpeak(briefingText)}
-                        className={`flex-1 py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-colors ${
-                          speaking
-                            ? "bg-red-600 hover:bg-red-500 text-white"
-                            : "bg-gray-800 hover:bg-gray-700 text-orange-400 border border-gray-700"
-                        }`}
-                      >
-                        {speaking ? "⏹️ Stop Voice" : "🔊 Listen to Briefing"}
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
+          <BriefingModal
+            isOpen={briefingOpen}
+            onClose={() => {
+              setBriefingOpen(false);
+              if (typeof window !== "undefined" && window.speechSynthesis) {
+                window.speechSynthesis.cancel();
+                setSpeaking(false);
+              }
+            }}
+            briefingLoading={briefingLoading}
+            briefingText={briefingText}
+            speaking={speaking}
+            onToggleSpeak={handleSpeak}
+          />
 
           {/* Sensor Diagnostics Modal */}
           {diagnosticsOpen && (
@@ -991,183 +951,51 @@ export default function DashboardPage() {
           {/* Left Side Info Column (Top-anchored with max-height so it never clips at top or collides with timeline) */}
           <div className="absolute top-3 left-3 z-[800] max-w-[calc(100vw-24px)] max-h-[calc(100%-8rem)] overflow-y-auto pr-1 flex flex-col items-start gap-3 pointer-events-auto">
             
-            {/* Floating Weather/Map Layer Control Panel (Shifted Over Health Risk Estimate) */}
-            <div className="glass-card p-3 md:p-4 w-56 text-xs space-y-3 border border-white/5 shadow-lg bg-gray-950/90">
-              <div className="flex items-center justify-between cursor-pointer select-none" onClick={() => setControlsMinimized(!controlsMinimized)}>
-                <p className="text-gray-400 font-bold text-[9px] uppercase tracking-wider text-orange-500">Map Layers & Controls</p>
-                <span className="text-[10px] text-gray-400">{controlsMinimized ? "➕" : "➖"}</span>
-              </div>
-              
-              {!controlsMinimized && (
-                <>
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-gray-300 text-[11px] font-medium">Wind Flow Layer</span>
-                      <input
-                        type="checkbox"
-                        checked={showWind}
-                        onChange={(e) => setShowWind(e.target.checked)}
-                        className="w-4 h-4 rounded text-orange-500 accent-orange-500 cursor-pointer"
-                      />
-                    </div>
-
-                    {showWind && (
-                      <div className="space-y-2 pl-2 border-l border-white/5 pt-1">
-                        {/* Wind Direction Slider */}
-                        <div className="space-y-1">
-                          <div className="flex justify-between text-[10px] text-gray-400 font-mono">
-                            <span>Wind Dir</span>
-                            <span className="text-orange-400 font-bold">{Math.round(windDir)}°</span>
-                          </div>
-                          <input
-                            type="range"
-                            min="0"
-                            max="360"
-                            step="5"
-                            value={windDir}
-                            onChange={(e) => {
-                              setWindDir(Number(e.target.value));
-                              setIsWindOverridden(true);
-                            }}
-                            className="w-full h-1 bg-gray-800 rounded appearance-none cursor-pointer accent-orange-500"
-                          />
-                        </div>
-
-                        {/* Wind Speed Slider */}
-                        <div className="space-y-1">
-                          <div className="flex justify-between text-[10px] text-gray-400 font-mono">
-                            <span>Wind Speed</span>
-                            <span className="text-orange-400 font-bold">{windSpeed.toFixed(1)} km/h</span>
-                          </div>
-                          <input
-                            type="range"
-                            min="0.5"
-                            max="40"
-                            step="0.5"
-                            value={windSpeed}
-                            onChange={(e) => {
-                              setWindSpeed(Number(e.target.value));
-                              setIsWindOverridden(true);
-                            }}
-                            className="w-full h-1 bg-gray-800 rounded appearance-none cursor-pointer accent-orange-500"
-                          />
-                        </div>
-
-                        {isWindOverridden && (
-                          <button
-                            onClick={handleResetWind}
-                            className="text-[9px] text-red-400 hover:text-red-300 hover:underline block text-right w-full font-semibold"
-                          >
-                            Reset to Live Weather
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="border-t border-white/5 pt-2 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-gray-300 text-[11px] font-medium">Citizen Reports</span>
-                      <input
-                        type="checkbox"
-                        checked={showCitizenReports}
-                        onChange={(e) => setShowCitizenReports(e.target.checked)}
-                        className="w-4 h-4 rounded text-orange-500 accent-orange-500 cursor-pointer"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="border-t border-white/5 pt-2 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <span className="text-gray-300 text-[11px] font-medium">Sentinel-5P NO₂</span>
-                        <span className="text-[9px] text-amber-400/70 ml-1">(calibrated proxy)</span>
-                      </div>
-                      <input
-                        type="checkbox"
-                        checked={showSatellite}
-                        onChange={(e) => setShowSatellite(e.target.checked)}
-                        className="w-4 h-4 rounded text-orange-500 accent-orange-500 cursor-pointer"
-                      />
-                    </div>
-
-                    {showSatellite && (
-                      <button
-                        onClick={() => {
-                          setScanning(true);
-                          setShowDownlinkHUD(false);
-                          setTimeout(() => {
-                            setScanning(false);
-                            setShowDownlinkHUD(true);
-                          }, 2500);
-                        }}
-                        disabled={scanning}
-                        className="w-full py-1 text-[9px] bg-orange-600/20 hover:bg-orange-600/30 text-orange-400 border border-orange-500/30 rounded font-semibold transition-all cursor-pointer text-center disabled:opacity-50"
-                      >
-                        {scanning ? "📡 DOWNLINK SWEEP ACTIVE..." : "📡 RUN TELEMETRY SCAN"}
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="border-t border-white/5 pt-2 flex items-center justify-between">
-                    <span className="text-gray-300 text-[11px] font-medium">Mitigation Route</span>
-                    <input
-                      type="checkbox"
-                      checked={showRoute}
-                      onChange={(e) => setShowRoute(e.target.checked)}
-                      className="w-4 h-4 rounded text-orange-500 accent-orange-500 cursor-pointer"
-                      disabled={!selectedWard}
-                      title={!selectedWard ? "Select a ward to enable routing" : ""}
-                    />
-                  </div>
-
-                  {/* NASA FIRMS Thermal Hotspots Layer */}
-                  <div className="border-t border-white/5 pt-2 flex items-center justify-between">
-                    <div>
-                      <span className="text-gray-300 text-[11px] font-medium">🔥 NASA Hotspots</span>
-                      <span className="text-[9px] text-red-400/80 ml-1">(FIRMS)</span>
-                    </div>
-                    <input
-                      type="checkbox"
-                      checked={showHotspots}
-                      onChange={(e) => setShowHotspots(e.target.checked)}
-                      className="w-4 h-4 rounded text-red-500 accent-red-500 cursor-pointer"
-                    />
-                  </div>
-
-                  {/* Clean-Air Commute Navigator Action */}
-                  <div className="border-t border-white/5 pt-2 space-y-1">
-                    <button
-                      onClick={() => setCommuteModalOpen(true)}
-                      className="w-full py-1.5 px-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 font-bold text-[10px] flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-lg shadow-emerald-500/10"
-                    >
-                      <span>🧭 Clean-Air Commute</span>
-                    </button>
-                    {activeCommuteRoute && (
-                      <button
-                        onClick={() => setActiveCommuteRoute(null)}
-                        className="text-[9px] text-gray-400 hover:text-red-400 block text-center w-full underline cursor-pointer"
-                      >
-                        ✕ Clear Route Overlay
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="pt-2 border-t border-white/5 flex gap-2">
-                    <button
-                      onClick={() => {
-                        setCalibrationOpen(!calibrationOpen);
-                        setBriefingOpen(false);
-                        setDiagnosticsOpen(false);
-                      }}
-                      className="flex-1 py-1 text-[9px] bg-gray-900 border border-gray-800 text-orange-400 hover:text-orange-300 rounded font-bold transition-colors cursor-pointer text-center"
-                    >
-                      📊 Calibration Curve
-                    </button>
-                  </div>
-                </>
-              )}
-            </div>
+            {/* Floating Weather/Map Layer Control Panel */}
+            <MapLayersPanel
+              minimized={controlsMinimized}
+              onToggleMinimize={() => setControlsMinimized(!controlsMinimized)}
+              showWind={showWind}
+              onToggleWind={setShowWind}
+              windDir={windDir}
+              onChangeWindDir={(val) => {
+                setWindDir(val);
+                setIsWindOverridden(true);
+              }}
+              windSpeed={windSpeed}
+              onChangeWindSpeed={(val) => {
+                setWindSpeed(val);
+                setIsWindOverridden(true);
+              }}
+              isWindOverridden={isWindOverridden}
+              onResetWind={handleResetWind}
+              showCitizenReports={showCitizenReports}
+              onToggleCitizenReports={setShowCitizenReports}
+              showSatellite={showSatellite}
+              onToggleSatellite={setShowSatellite}
+              scanning={scanning}
+              onRunTelemetryScan={() => {
+                setScanning(true);
+                setShowDownlinkHUD(false);
+                setTimeout(() => {
+                  setScanning(false);
+                  setShowDownlinkHUD(true);
+                }, 2500);
+              }}
+              showRoute={showRoute}
+              onToggleRoute={setShowRoute}
+              hasSelectedWard={!!selectedWard}
+              showHotspots={showHotspots}
+              onToggleHotspots={setShowHotspots}
+              onOpenCommuteModal={() => setCommuteModalOpen(true)}
+              hasCommuteRoute={!!activeCommuteRoute}
+              onClearCommuteRoute={() => setActiveCommuteRoute(null)}
+              onToggleCalibration={() => {
+                setCalibrationOpen(!calibrationOpen);
+                setBriefingOpen(false);
+                setDiagnosticsOpen(false);
+              }}
+            />
 
             <div className="flex flex-col sm:flex-row items-end gap-3">
               {/* Sentinel-5P Downlink Telemetry HUD */}

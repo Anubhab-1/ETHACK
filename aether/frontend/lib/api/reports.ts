@@ -1,0 +1,60 @@
+import { apiFetch } from "./client";
+import type {
+  CitizenReport,
+  CitizenReportInput,
+  CityInfo,
+  SubscriptionInput,
+  SubscriptionResponse,
+} from "./types";
+
+export const reportsApi = {
+  cities: () => apiFetch<CityInfo[]>("/api/cities"),
+
+  citizenReports: (city = "Kolkata") =>
+    apiFetch<CitizenReport[]>(`/api/reports?city=${encodeURIComponent(city)}`),
+
+  createCitizenReport: (data: CitizenReportInput) =>
+    apiFetch<CitizenReport>("/api/reports", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  upvoteCitizenReport: (reportId: number) =>
+    apiFetch<CitizenReport>(`/api/reports/${reportId}/upvote`, {
+      method: "POST",
+    }),
+
+  getReportDetails: (reportId: number) =>
+    apiFetch<CitizenReport>(`/api/reports/${reportId}`),
+
+  optimizeRoutes: (data: {
+    locations: { id: number; lat: number; lon: number; priority?: number }[];
+    n_inspectors?: number;
+    time_budget_hours?: number;
+  }) =>
+    apiFetch<{
+      routes: {
+        inspector_id: number;
+        stops: {
+          node_index: number;
+          site_id: number;
+          name: string;
+          lat: number;
+          lon: number;
+          priority: number;
+        }[];
+        stop_count: number;
+        distance_km: number;
+        estimated_duration_mins: number;
+      }[];
+    }>("/api/reports/inspector-routes", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  subscribeAlerts: (data: SubscriptionInput) =>
+    apiFetch<SubscriptionResponse>("/api/citizen/subscribe", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+};

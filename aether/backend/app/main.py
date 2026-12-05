@@ -40,171 +40,41 @@ if settings.sentry_dsn:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Startup: create tables, seed initial data, and start scheduler."""
+    """Startup: initialize dev tables (prod uses `alembic upgrade head`), scheduler, and background refresh."""
     logger.info("🌫️  AETHER starting up...")
 
-    import os
-    import sys
-
-    is_testing = os.environ.get("APP_ENV") == "testing" or "pytest" in sys.modules
+    is_testing = (settings.app_env or "").lower() == "testing"
+    is_prod = (settings.app_env or "").lower() == "production"
 
     if not is_testing:
-        create_tables()
+        if not is_prod:
+            create_tables()
+            from app.scripts.bootstrap import run_bootstrap
 
-        # Seed data on first run
+            run_bootstrap(include_mock_reports=True)
+        else:
+            from app.services.cache_store import _get_redis
+
+            if _get_redis() is None:
+                raise RuntimeError("Redis connection is required in production for rate limiting.")
+
         from app.database import SessionLocal
+        import threading
 
-        db = SessionLocal()
-        try:
-            from datetime import datetime, timezone
-
-            from app.models import CitizenReport, Station, Ward
-
-            if db.query(Station).count() == 0:
-                logger.info("First run detected — seeding stations and wards...")
-                from app.scripts.seed_stations import seed_all_stations
-                from app.scripts.seed_wards import (
-                    seed_delhi_wards,
-                    seed_kolkata_wards,
-                    seed_mumbai_wards,
-                )
-
-                seed_all_stations(db)
-                seed_kolkata_wards(db)
-                seed_delhi_wards(db)
-                seed_mumbai_wards(db)
-
-            if db.query(CitizenReport).count() == 0:
-                logger.info("Seeding initial mock citizen reports...")
-                kolkata_wards = (
-                    db.query(Ward).filter(Ward.city == "Kolkata").limit(5).all()
-                )
-                delhi_wards = db.query(Ward).filter(Ward.city == "Delhi").limit(2).all()
-                mumbai_wards = (
-                    db.query(Ward).filter(Ward.city == "Mumbai").limit(2).all()
-                )
-
-                reports = []
-                if len(kolkata_wards) >= 3:
-                    reports.append(
-                        CitizenReport(
-                            ward_id=kolkata_wards[0].id,
-                            city="Kolkata",
-                            reporter_name="Debasish S.",
-                            report_type="garbage_burning",
-                            description="Thick black smoke from garbage dump burning near Sector V park. Smells like plastic. Difficult to breathe.",
-                            severity="high",
-                            lat=kolkata_wards[0].lat + 0.001,
-                            lon=kolkata_wards[0].lon - 0.001,
-                            status="pending",
-                            upvote_count=4,
-                            created_at=datetime.now(timezone.utc),
-                        )
-                    )
-                    reports.append(
-                        CitizenReport(
-                            ward_id=kolkata_wards[1].id,
-                            city="Kolkata",
-                            reporter_name="Ananya R.",
-                            report_type="construction_dust",
-                            description="Uncovered demolition site near the metro corridor. Excessive dust blow, road visibility is reduced.",
-                            severity="medium",
-                            lat=kolkata_wards[1].lat - 0.0005,
-                            lon=kolkata_wards[1].lon + 0.0005,
-                            status="pending",
-                            upvote_count=2,
-                            created_at=datetime.now(timezone.utc),
-                        )
-                    )
-                    reports.append(
-                        CitizenReport(
-                            ward_id=kolkata_wards[2].id,
-                            city="Kolkata",
-                            reporter_name="Sanjay M.",
-                            report_type="vehicle_emissions",
-                            description="Multiple overloaded commercial diesel trucks emitting heavy dark smoke at the crossroads.",
-                            severity="low",
-                            lat=kolkata_wards[2].lat + 0.0008,
-                            lon=kolkata_wards[2].lon + 0.0002,
-                            status="verified",
-                            upvote_count=6,
-                            created_at=datetime.now(timezone.utc),
-                        )
-                    )
-                if len(delhi_wards) >= 1:
-                    reports.append(
-                        CitizenReport(
-                            ward_id=delhi_wards[0].id,
-                            city="Delhi",
-                            reporter_name="Preeti G.",
-                            report_type="garbage_burning",
-                            description="Biomass and leaf burning on the roadside in Anand Vihar block. High smog levels.",
-                            severity="high",
-                            lat=delhi_wards[0].lat + 0.0012,
-                            lon=delhi_wards[0].lon - 0.0008,
-                            status="pending",
-                            upvote_count=3,
-                            created_at=datetime.now(timezone.utc),
-                        )
-                    )
-                if len(mumbai_wards) >= 1:
-                    reports.append(
-                        CitizenReport(
-                            ward_id=mumbai_wards[0].id,
-                            city="Mumbai",
-                            reporter_name="Vikram A.",
-                            report_type="industrial_smoke",
-                            description="Fumes leaking from a chemical processing facility chimney down in Chembur industrial zone.",
-                            severity="high",
-                            lat=mumbai_wards[0].lat - 0.0015,
-                            lon=mumbai_wards[0].lon + 0.001,
-                            status="pending",
-                            upvote_count=8,
-                            created_at=datetime.now(timezone.utc),
-                        )
-                    )
-
-                if reports:
-                    db.add_all(reports)
-                    db.commit()
-                    logger.info(
-                        f"Successfully seeded {len(reports)} mock citizen reports."
-                    )
-
-            # Run the first CPCB/weather refresh in a background thread so startup is non-blocking
-            import threading
-
-            def _bg_refresh():
-                bg_db = SessionLocal()
-                try:
-                    from app.scripts.refresh_data import refresh_all
-                    logger.info("📡 Running initial database CPCB/weather refresh in background...")
-                    refresh_all(bg_db)
-                    logger.info("📡 Initial database refresh complete.")
-                except Exception as exc:
-                    logger.error(f"Startup data refresh error: {exc}")
-                finally:
-                    bg_db.close()
-
-            threading.Thread(target=_bg_refresh, daemon=True).start()
-        except Exception as e:
-            logger.error(f"Startup database/seeding error: {e}")
-        finally:
-            db.close()
-
-        # Seed Knowledge Graph (in-memory graph of industries, violations, outcomes)
-        try:
-            from app.database import SessionLocal as KGSession
-            from app.services.knowledge_graph import seed_knowledge_graph
-
-            kg_db = KGSession()
+        def _bg_refresh():
+            bg_db = SessionLocal()
             try:
-                seed_knowledge_graph(db=kg_db, city="Kolkata")
+                from app.scripts.refresh_data import refresh_all
+
+                logger.info("📡 Running initial database WAQI/weather refresh in background...")
+                refresh_all(bg_db)
+                logger.info("📡 Initial database refresh complete.")
+            except Exception as exc:
+                logger.error(f"Startup data refresh error: {exc}")
             finally:
-                kg_db.close()
-            logger.info("🕸️  AETHER Knowledge Graph seeded (NetworkX — Neo4j-swappable)")
-        except Exception as e:
-            logger.warning(f"Knowledge graph seed failed (non-critical): {e}")
+                bg_db.close()
+
+        threading.Thread(target=_bg_refresh, daemon=True).start()
 
         # Start APScheduler background scheduler
         from app.scheduler import start_scheduler
@@ -241,22 +111,17 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS — explicit allowed origins (no wildcard regex in production)
+# CORS — explicit allowed origins from ALLOWED_ORIGINS env (no runtime auto-appending)
 origins = [o.strip() for o in settings.allowed_origins.split(",") if o.strip()]
-for default_origin in [
-    "http://localhost:3000",
-    "http://127.0.0.1:3000",
-    "https://aether.anubhab.cv",
-]:
-    if default_origin not in origins:
-        origins.append(default_origin)
+if not origins and (settings.app_env or "").lower() != "production":
+    origins = ["http://localhost:3000"]
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
 )
 
 # Sliding-window rate limiter (Redis-backed when REDIS_URL is set, else in-memory)
@@ -267,20 +132,46 @@ _RATE_LIMITS: dict[tuple[str, str], int] = {
     ("POST", "/api/auth/register"): 10,
 }
 
+_MAX_REQUEST_BODY_BYTES = 2 * 1024 * 1024  # 2 MB general limit (photo upload enforces 5 MB separately)
+
+
+@app.middleware("http")
+async def security_and_size_middleware(request, call_next):
+    from fastapi.responses import JSONResponse
+
+    if request.url.path != "/api/reports/upload-photo":
+        content_len = request.headers.get("content-length")
+        if content_len and content_len.isdigit() and int(content_len) > _MAX_REQUEST_BODY_BYTES:
+            return JSONResponse(
+                status_code=413,
+                content={"detail": "Request payload exceeds 2 MB limit."},
+            )
+
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; img-src 'self' data: https://*.tile.openstreetmap.org https://*.basemaps.cartocdn.com; "
+        "connect-src 'self' https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'"
+    )
+    if (settings.app_env or "").lower() == "production":
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+    return response
+
 
 @app.middleware("http")
 async def rate_limit_middleware(request, call_next):
-    import os
-    import sys
     from fastapi.responses import JSONResponse
+    from app.api.auth import decode_access_token
     from app.services.cache_store import check_rate_limit
 
-    is_testing = os.environ.get("APP_ENV") == "testing" or "pytest" in sys.modules
+    is_testing = (settings.app_env or "").lower() == "testing"
     limit = _RATE_LIMITS.get((request.method, request.url.path))
     if limit and not is_testing:
         client_ip = request.client.host if request.client else "unknown"
-        key = f"{client_ip}:{request.method}:{request.url.path}"
-        if not check_rate_limit(key, limit, window_seconds=60):
+        ip_key = f"{client_ip}:{request.method}:{request.url.path}"
+        if not check_rate_limit(ip_key, limit, window_seconds=60):
             return JSONResponse(
                 status_code=429,
                 content={
@@ -288,15 +179,33 @@ async def rate_limit_middleware(request, call_next):
                     "detail": f"Rate limit exceeded ({limit} requests/minute). Please try again shortly.",
                 },
             )
+        auth_header = request.headers.get("authorization", "")
+        if auth_header.lower().startswith("bearer "):
+            try:
+                user_payload = decode_access_token(auth_header.split(" ", 1)[1].strip())
+                user_sub = user_payload.get("sub")
+                if user_sub:
+                    user_key = f"user:{user_sub}:{request.method}:{request.url.path}"
+                    if not check_rate_limit(user_key, limit, window_seconds=60):
+                        return JSONResponse(
+                            status_code=429,
+                            content={
+                                "error": "Too Many Requests",
+                                "detail": "Per-user rate limit exceeded. Please try again shortly.",
+                            },
+                        )
+            except Exception:
+                pass
     return await call_next(request)
 
 
+# Note: FastAPI's built-in HTTPException and RequestValidationError handlers take precedence over this handler.
 @app.exception_handler(Exception)
 async def global_exception_handler(request, exc: Exception):
     from fastapi.responses import JSONResponse
 
     req_id = getattr(request.state, "request_id", None)
-    logger.error(f"[{req_id}] Unhandled exception on {request.url.path}: {exc}")
+    logger.exception(f"[{req_id}] Unhandled exception on {request.url.path}: {exc}")
     return JSONResponse(
         status_code=500,
         content={
@@ -330,7 +239,7 @@ async def add_request_tracing(request, call_next):
         return response
     except Exception as e:
         process_time = (time.time() - start_time) * 1000
-        logger.error(
+        logger.exception(
             f"[{request_id}] {request.method} {request.url.path} - "
             f"FAILED with exception: {e} ({process_time:.2f}ms)"
         )

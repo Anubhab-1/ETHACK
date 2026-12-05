@@ -162,7 +162,11 @@ def _get_station_history(city: str, hours: int, db: Session) -> pd.DataFrame:
     df = pd.DataFrame(data)
     df["measured_at"] = pd.to_datetime(df["measured_at"])
     df = df.set_index("measured_at").resample("1h").mean().reset_index()
+    real_hours = int(df["aqi"].notna().sum())
+    total_hours = max(1, len(df))
+    completeness = round(real_hours / total_hours, 3)
     df = df.ffill().bfill()
+    df.attrs["data_completeness"] = completeness
     return df
 
 
@@ -185,11 +189,11 @@ def _get_weather_history(city: str, hours: int, db: Session) -> pd.DataFrame:
     data = [
         {
             "recorded_at": r.recorded_at,
-            "temp_c": r.temp_c or 28,
-            "humidity_pct": r.humidity_pct or 60,
-            "wind_speed": r.wind_speed or 5,
-            "wind_dir": r.wind_dir or 0,
-            "pressure": r.pressure or 1013,
+            "temp_c": float(r.temp_c) if r.temp_c is not None else float("nan"),
+            "humidity_pct": float(r.humidity_pct) if r.humidity_pct is not None else float("nan"),
+            "wind_speed": float(r.wind_speed) if r.wind_speed is not None else float("nan"),
+            "wind_dir": float(r.wind_dir) if r.wind_dir is not None else float("nan"),
+            "pressure": float(r.pressure) if r.pressure is not None else float("nan"),
         }
         for r in rows
     ]
@@ -197,6 +201,7 @@ def _get_weather_history(city: str, hours: int, db: Session) -> pd.DataFrame:
     df = pd.DataFrame(data)
     df["recorded_at"] = pd.to_datetime(df["recorded_at"])
     df = df.set_index("recorded_at").resample("1h").mean().reset_index()
+    df.attrs["weather_imputed"] = bool(df[["temp_c", "humidity_pct", "wind_speed"]].isna().any().any())
     return df
 
 
@@ -509,6 +514,11 @@ def predict_aqi(ward: Ward, db: Session) -> list[dict]:
         last_row = None
 
     # ── 5. Generate hourly predictions ─────────────────────────────────────
+    data_completeness = float(df_hist.attrs.get("data_completeness", 0.0)) if not df_hist.empty else 0.0
+    low_completeness = data_completeness < 0.7
+    if low_completeness:
+        ci_width = min(0.45, ci_width + 0.08)
+
     forecasts = []
     prev_aqi = current_aqi
 
@@ -516,10 +526,17 @@ def predict_aqi(ward: Ward, db: Session) -> list[dict]:
         forecast_time = now + timedelta(hours=hour)
         w = weather_by_hour.get(hour - 1, {})
 
-        temp_c = w.get("temp_c") or 28.0
-        humidity = w.get("humidity_pct") or 60.0
-        wind_speed = w.get("wind_speed") or 5.0
-        w.get("wind_dir") or 0.0
+        raw_temp = w.get("temp_c")
+        raw_hum = w.get("humidity_pct")
+        raw_wind = w.get("wind_speed")
+        imputed_weather = raw_temp is None or raw_hum is None or raw_wind is None
+        temp_c = float(raw_temp) if raw_temp is not None else float("nan")
+        humidity = float(raw_hum) if raw_hum is not None else float("nan")
+        wind_speed = float(raw_wind) if raw_wind is not None else float("nan")
+        # Safe numeric values for persistence math while preserving explicit imputed flag
+        safe_temp = 28.0 if pd.isna(temp_c) else temp_c
+        safe_hum = 60.0 if pd.isna(humidity) else humidity
+        safe_wind = 5.0 if pd.isna(wind_speed) else wind_speed
 
         # ── Try XGBoost for anchor points (24, 48, 72) ──────────────────
         if use_xgboost and hour in xgb_models and last_row is not None:
@@ -528,11 +545,11 @@ def predict_aqi(ward: Ward, db: Session) -> list[dict]:
                 predicted_aqi = max(0.0, min(500.0, pred))
             except Exception:
                 predicted_aqi = _weather_adjusted_persistence(
-                    prev_aqi, hour, temp_c, humidity, wind_speed, forecast_time
+                    prev_aqi, hour, safe_temp, safe_hum, safe_wind, forecast_time
                 )
         else:
             predicted_aqi = _weather_adjusted_persistence(
-                prev_aqi, hour, temp_c, humidity, wind_speed, forecast_time
+                prev_aqi, hour, safe_temp, safe_hum, safe_wind, forecast_time
             )
 
         prev_aqi = predicted_aqi  # feed forward for next step
@@ -549,9 +566,16 @@ def predict_aqi(ward: Ward, db: Session) -> list[dict]:
                 "predicted_category": aqi_to_category(predicted_aqi),
                 "confidence_lower": lower,
                 "confidence_upper": upper,
-                "temp_c": round(temp_c, 1),
-                "wind_speed": round(wind_speed, 1),
+                "temp_c": None if pd.isna(temp_c) else round(temp_c, 1),
+                "wind_speed": None if pd.isna(wind_speed) else round(wind_speed, 1),
                 "method": method,
+                "data_completeness": data_completeness,
+                "imputed": imputed_weather,
+                "confidence_note": (
+                    "Reduced confidence due to sparse historical readings"
+                    if low_completeness
+                    else "Normal"
+                ),
             }
         )
 

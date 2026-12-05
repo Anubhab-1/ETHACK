@@ -1,0 +1,60 @@
+{
+  "templates": {
+    "Good": "Air quality is Good (AQI {aqi}). It's safe for outdoor activities. Enjoy the fresh air!",
+    "Satisfactory": "Air quality is Satisfactory (AQI {aqi}). Most people can enjoy outdoor activities. Sensitive individuals may feel slight discomfort.",
+    "Moderate": "Air quality is Moderate (AQI {aqi}). People with respiratory conditions should limit prolonged outdoor exposure. Others can continue normal activities.",
+    "Poor": "Air quality is Poor (AQI {aqi}). Avoid prolonged outdoor activities, especially for children and the elderly. Wear an N95 mask if going out.",
+    "Very Poor": "Air quality is Very Poor (AQI {aqi}). Avoid going outdoors. Keep windows closed. Use air purifiers if available.",
+    "Severe": "HEALTH EMERGENCY — AQI {aqi} is Severe. Stay indoors. All outdoor activities should be cancelled. Seek medical attention if experiencing breathing difficulty."
+  },
+  "offline_topics": {
+    "exercise": {
+      "Good": "Perfect conditions for outdoor sports, jogging, and physical training. Enjoy the fresh air!",
+      "Satisfactory": "Comfortable air for outdoor activities. Sensitive individuals should monitor their breathing.",
+      "Moderate": "You can exercise outside, but reduce intensity or move indoors if you experience chest tightness, coughing, or fatigue.",
+      "Poor": "Avoid outdoor running, cycling, or heavy sports. Active physical exertion draws harmful PM2.5 deep into the lungs. Keep activities light and indoors if possible.",
+      "Very Poor": "STAY INDOORS — High-intensity outdoor exercise is highly hazardous. Move all workouts and sports indoors.",
+      "Severe": "HEALTH EMERGENCY — Do not perform any physical activity outdoors. Toxic air levels present immediate health risks."
+    },
+    "sensitive": {
+      "Good": "Completely safe for children, senior citizens, and individuals with respiratory conditions.",
+      "Satisfactory": "Safe for sensitive groups, but individuals with severe asthma should monitor symptoms.",
+      "Moderate": "Vulnerable groups (seniors, children, asthmatics) should take frequent breaks during outdoor play and reduce intense activities.",
+      "Poor": "Children, elderly, and individuals with heart/lung disease should stay indoors. Keep inhalers and medication close by.",
+      "Very Poor": "Children and seniors must remain indoors. Asthmatics are at high risk of severe breathing issues; run indoor air filtration.",
+      "Severe": "Vulnerable individuals must stay in closed, purified rooms. Avoid all outdoor exposure to prevent respiratory distress."
+    },
+    "mask": {
+      "Good": "No mask is needed today. Breathe freely!",
+      "Satisfactory": "Masks are not required for the general public.",
+      "Moderate": "Masks are optional, but sensitive individuals or long-distance commuters may wear a face cover to avoid dust.",
+      "Poor": "General cloth/surgical masks do not block fine particulate matter. Wear a certified N95 or FFP2 respirator mask when stepping outside.",
+      "Very Poor": "Do not step outside without a fitted N95 respirator mask. Standard masks provide zero protection against PM2.5.",
+      "Severe": "A well-fitting N95 respirator mask is mandatory for any outdoor emergency. Minimize any outside exposure."
+    },
+    "indoor": {
+      "Good": "Excellent day to open doors and windows for complete cross-ventilation.",
+      "Satisfactory": "Open windows to circulate clean outdoor air through your rooms.",
+      "Moderate": "Safe to ventilate rooms, but keep windows closed during peak traffic hours if living near main roads.",
+      "Poor": "Keep windows and doors closed to prevent outdoor smoke and dust from entering. Run an air purifier if available.",
+      "Very Poor": "Lock all windows and doors. Run an air purifier with a HEPA filter continuously to keep indoor air clean.",
+      "Severe": "Seal all doors and windows. Run HEPA air purifiers on high speed. Avoid using vacuum cleaners or cooking methods that generate smoke."
+    },
+    "symptoms": {
+      "Good": "Air quality is excellent. If you have symptoms, they may be related to seasonal allergies or cold.",
+      "Satisfactory": "Air quality is good. Slight throat tickle or allergy symptoms may occur in highly sensitive individuals.",
+      "Moderate": "Some individuals may experience dry cough, throat irritation, or minor eye watering. Stay hydrated and rest.",
+      "Poor": "Toxic particulates are causing airway inflammation. Coughing, burning eyes, and headache are common. Relocate indoors immediately.",
+      "Very Poor": "Heavy soot can trigger chest tightness, severe coughing, and shortness of breath. Use saline eye drops, stay indoors, and seek medical help if symptoms persist.",
+      "Severe": "High risk of acute respiratory distress, throat constriction, and severe eye inflammation. Stay in purified indoor areas and contact a doctor."
+    },
+    "travel": {
+      "Good": "Safe for all travel, walking, and outdoor commutes.",
+      "Satisfactory": "Normal travel and public transit commute are safe.",
+      "Moderate": "Commuting is safe. Keep car windows rolled up in congested traffic zones to avoid exhaust fumes.",
+      "Poor": "Commute with windows closed. If possible, avoid open vehicles like auto-rickshaws or motorcycles. Wear an N95 mask during travel.",
+      "Very Poor": "Minimize commutes. Travel only in closed vehicles with air conditioning set to recirculate mode. Always wear a mask.",
+      "Severe": "Avoid all travel unless it is an emergency. Toxic smog reduces visibility and poses severe direct health risks."
+    }
+  }
+}
