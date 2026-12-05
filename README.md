@@ -51,9 +51,8 @@ docker-compose up --build
 ETHACK/
 ├── README.md                        ← THIS FILE — single source of truth
 ├── ARCHITECTURE.md                  ← System context & Mermaid data flow diagrams
+├── docker-compose.yml               ← Single source of truth for local/staging stack
 ├── aether/
-│   ├── audit.py                     # Full 27-endpoint API test suite
-│   ├── docker-compose.yml
 │   ├── backend/
 │   │   ├── app/
 │   │   │   ├── main.py              # FastAPI entrypoint + scheduler
@@ -69,17 +68,12 @@ ETHACK/
 │   └── frontend/
 │       ├── app/                     # Next.js App Router pages
 │       │   ├── page.tsx             # Cinematic landing
-│       │   ├── dashboard/           # Main situation room
-│       │   ├── forecast/            # 72h AQI forecast
-│       │   ├── enforcement/         # Enforcement command center
-│       │   ├── compare/             # 3-city analytics
-│       │   ├── advisory/            # Multilingual citizen chat
-│       │   ├── reports/             # Citizen incident reports
-│       │   ├── commissioner/        # Policy maker dashboard
-│       │   ├── field-officer/       # Field officer mobile UI
-│       │   └── citizen/             # Citizen health portal
+│       │   ├── dashboard/           # Live Air Map & Ward Inspector
+│       │   ├── operations/          # Enforcement Queue, Field Dispatch & AI Committee
+│       │   ├── analytics/           # 72h Forecast, Multi-City, Causal Impact & Sensors
+│       │   └── citizen/             # Citizen Reports, Alert Signup & Advisory AI
 │       ├── components/              # Shared React components
-│       ├── lib/                     # API client (lib/api.ts) + utilities
+│       ├── lib/                     # Domain API client (lib/api/) + AetherContext
 │       └── package.json
 ```
 
@@ -94,7 +88,7 @@ ETHACK/
 | Live AQI heatmap (Leaflet + IDW) | ✅ Live | CPCB feed with mock fallback |
 | Ward-level drill-down sidebar | ✅ Live | 144 Kolkata + Delhi + Mumbai wards |
 | Source attribution (NMF/PMF) | ✅ Live | 95% CI, 6-pollutant speciation |
-| 72h forecast (ST-GCN → XGBoost) | ✅ Live | PyTorch fallback to XGBoost |
+| 72h XGBoost forecast (ST-GCN experimental — falls back to XGBoost when PyTorch/model unavailable) | ✅ Live | `/api/forecast` & `/api/forecast-advanced/{ward_id}` |
 | ±1σ confidence bands on forecast | ✅ Live | upper/lower Area fills in ForecastChart |
 | GRAP stage compliance badge | ✅ Live | Auto-calculates Stage I–IV under forecast chart |
 | Digital twin simulator | ✅ Live | Gaussian plume + PINN dispersion & forecast curve line |
@@ -110,9 +104,9 @@ ETHACK/
 | Field officer GPS + camera evidence | ✅ Live | Browser geolocation + file capture with HUD telemetry stamp |
 | Official Notice PDF Export | ✅ Live | Generates Air Act 1981 legal PDF notices dynamically |
 | Knowledge graph (NetworkX) | ✅ Live | Ward → Industry → Violation edges |
-| Sentinel-5P satellite layer | ✅ Live | `/api/aqi/satellite` grid, real NO₂ hotspot topology |
-| XGBoost Risk Scorer | ✅ Live | Physically-grounded training data with realistic correlations |
-| VoiceController (Jarvis mode) | ✅ Live | Integrated in dashboard header — voice commands for all layers |
+| Sentinel-5P satellite layer | ⚠️ Proxy | `/api/aqi/satellite` calibrated from Open-Meteo PM2.5/NO₂ |
+| XGBoost Risk Scorer | ⚠️ Hybrid | `/api/enforcement-advanced/risk-score/{id}` (heuristic fallback when untrained) |
+| Emergency Alert Broadcast | ⚠️ Dry-run / Twilio | `/api/enforcement/{id}/broadcast` (Twilio SMS when configured, else DB dry-run log) |
 | Backend tests | ✅ 68 passing | `pytest aether/backend/tests/` (100% pass) |
 | Frontend build | ✅ Passing | `npm run build` |
 | API endpoints | ✅ 27/27 | `python audit.py` |
