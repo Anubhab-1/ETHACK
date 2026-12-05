@@ -155,8 +155,9 @@ def _compute_industrial_score(lat: float, lon: float) -> float:
     score = 10.0  # baseline
     for area in HIGH_POLLUTION_AREAS:
         dist = _distance_to_area(lat, lon, area)
-        if dist < area["radius"]:
-            score += (1 - dist / area["radius"]) * 60
+        radius = float(str(area["radius"]))
+        if dist < radius:
+            score += (1 - dist / radius) * 60
     return min(100.0, score)
 
 
@@ -284,7 +285,7 @@ def seed_delhi_wards(db: Session):
             school_count=random.randint(3, 15),
             hospital_count=random.randint(1, 5),
             road_density=round(random.uniform(0.5, 1.0), 2),
-            industrial_score=float(z["ind"]),
+            industrial_score=float(str(z["ind"])),
             construction_count=random.randint(2, 10),
             elderly_percentage=elderly_percentage,
             child_percentage=child_percentage,
@@ -340,7 +341,7 @@ def seed_mumbai_wards(db: Session):
             school_count=random.randint(4, 20),
             hospital_count=random.randint(1, 8),
             road_density=round(random.uniform(0.4, 0.9), 2),
-            industrial_score=float(z["ind"]),
+            industrial_score=float(str(z["ind"])),
             construction_count=random.randint(5, 20),
             elderly_percentage=elderly_percentage,
             child_percentage=child_percentage,

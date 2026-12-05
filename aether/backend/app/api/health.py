@@ -71,7 +71,6 @@ def data_source_status():
 
     from app.scripts.refresh_data import LAST_REFRESH_STATUS
 
-    waqi_configured = bool(settings.waqi_token) or True
     openai_configured = bool(settings.openai_api_key)
 
     cities_status = {}

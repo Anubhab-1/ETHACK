@@ -18,7 +18,7 @@ from typing import Any
 import httpx
 from sqlalchemy.orm import Session
 
-from app.models import Reading, Station, Ward
+from app.models import Reading, Station
 from app.services.fetch_weather import CITY_COORDS
 from app.utils.aqi_utils import aqi_to_category
 

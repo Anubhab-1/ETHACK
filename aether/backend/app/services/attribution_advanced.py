@@ -47,10 +47,10 @@ class PMFSourceApportionment:
     def __init__(self, n_sources: int = 6, random_state: int = 42):
         self.n_sources = n_sources
         self.random_state = random_state
-        self.source_profiles_ = None
-        self.source_names_ = None
-        self.G_base_ = None
-        self.G_bootstrap_ = None
+        self.source_profiles_: Any = None
+        self.source_names_: List[str] = []
+        self.G_base_: Any = None
+        self.G_bootstrap_: Any = None
 
     def fit(self, speciation_data: pd.DataFrame, n_bootstrap: int = 50):
         """

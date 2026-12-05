@@ -46,7 +46,7 @@ class KafkaStreamManager:
     def __init__(self, bootstrap_servers: str = "localhost:9092"):
         self.bootstrap_servers = bootstrap_servers
         self.producer = None
-        self.consumers = {}
+        self.consumers: dict[str, object] = {}
 
         if KAFKA_AVAILABLE:
             try:

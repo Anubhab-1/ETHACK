@@ -62,9 +62,9 @@ class AetherKnowledgeGraph:
                 wards = db.query(Ward).filter(Ward.city == city).all()
                 db.query(EnforcementAction).filter(EnforcementAction.city == city).all()
             else:
-                wards, _actions = [], []
+                wards = []
         except Exception:
-            wards, _actions = [], []
+            wards = []
 
         # Add ward nodes
         for ward in wards:
@@ -459,7 +459,7 @@ class AetherKnowledgeGraph:
         """
         if not _NX_AVAILABLE or self._graph is None:
             # Manual degree-based fallback
-            out_degrees = {}
+            out_degrees: Dict[str, int] = {}
             for e in self._edges:
                 if e["rel"] == "EMITS_INTO":
                     out_degrees[e["src"]] = out_degrees.get(e["src"], 0) + 1
@@ -579,12 +579,12 @@ class AetherKnowledgeGraph:
 
     def get_graph_stats(self) -> Dict[str, Any]:
         """Return graph statistics for display."""
-        node_types = {}
+        node_types: Dict[str, int] = {}
         for n in self._nodes.values():
             t = n.get("type", "Unknown")
             node_types[t] = node_types.get(t, 0) + 1
 
-        edge_types = {}
+        edge_types: Dict[str, int] = {}
         for e in self._edges:
             t = e.get("rel", "Unknown")
             edge_types[t] = edge_types.get(t, 0) + 1

@@ -247,7 +247,7 @@ def invoke_agent_tool(
     db: Session = Depends(get_db),
 ):
     """Directly invoke any agent tool — useful for debugging and frontend exploration."""
-    params = {"ward_id": ward_id}
+    params: dict[str, object] = {"ward_id": ward_id}
     if action_type:
         params["action_type"] = action_type
     if industry_id:
@@ -394,7 +394,7 @@ Response must contain ONLY the valid JSON, no markdown code block tags, no comme
             response_format={"type": "json_object"},
         )
 
-        content = resp.choices[0].message.content.strip()
+        content = (resp.choices[0].message.content or "").strip()
         parsed = json.loads(content)
         logger.info(f"Jarvis LLM match: {parsed}")
         return parsed

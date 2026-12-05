@@ -19,9 +19,11 @@ import random
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models import Attribution, Reading, Station, Ward, Weather
+from app.utils.aqi_utils import DEFAULT_AQI, idw_interpolate
 
 logger = logging.getLogger(__name__)
 
@@ -138,7 +140,7 @@ def _interpret_source_profiles(H: List[List[float]]) -> List[str]:
     labels = []
     used = set()
     for k in range(n_components):
-        best_sim = -1
+        best_sim = -1.0
         best_name = names[k % len(names)]
         for i, name in enumerate(names):
             if name in used:
@@ -204,7 +206,7 @@ def run_pmf_attribution(
     source_keys = ["traffic", "industrial", "construction", "biomass", "residential"]
     secondary_alias = {"secondary": "residential"}  # map secondary → residential
 
-    result = {}
+    result: Dict[str, Dict[str, Any]] = {}
     for source in source_keys:
         vals = bootstrap_contributions.get(
             source, bootstrap_contributions.get(secondary_alias.get(source, ""), [])
@@ -235,11 +237,11 @@ def run_pmf_attribution(
     # Renormalize means to sum to 100
     total_mean = sum(v["mean"] for v in result.values())
     if total_mean > 0:
-        for k in result:
+        for src_key in result:
             factor = 100.0 / total_mean
-            result[k]["mean"] = round(result[k]["mean"] * factor, 1)
-            result[k]["ci_lower"] = round(result[k]["ci_lower"] * factor, 1)
-            result[k]["ci_upper"] = round(result[k]["ci_upper"] * factor, 1)
+            result[src_key]["mean"] = round(result[src_key]["mean"] * factor, 1)
+            result[src_key]["ci_lower"] = round(result[src_key]["ci_lower"] * factor, 1)
+            result[src_key]["ci_upper"] = round(result[src_key]["ci_upper"] * factor, 1)
 
     return {
         "breakdown_with_ci": result,
@@ -268,10 +270,6 @@ def get_current_weather_for_ward(ward: Ward, db: Session) -> Dict:
         "temp_c": weather.temp_c or 28,
         "humidity": weather.humidity_pct or 60,
     }
-
-
-from sqlalchemy import func
-from app.utils.aqi_utils import idw_interpolate, DEFAULT_AQI
 
 
 def get_current_aqi_for_ward(
@@ -423,7 +421,7 @@ def attribute_sources(
     total = sum(scores.values())
     breakdown = {k: round((v / total) * 100, 1) for k, v in scores.items()}
 
-    primary = max(breakdown, key=breakdown.get)
+    primary = max(breakdown, key=lambda k: breakdown[k])
     confidence = round(0.5 + (breakdown[primary] / 100) * 0.5, 2)
 
     explanation = _generate_explanation(

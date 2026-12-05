@@ -53,7 +53,7 @@ def search_copernicus_s5p_product(city: str) -> Optional[Dict]:
 
     # Construct OData query URL
     url = "https://catalogue.dataspace.copernicus.eu/odata/v1/Products"
-    params = {
+    params: dict[str, str | int] = {
         "$filter": (
             f"OData.CSC.Intersects(area=geography'SRID=4326;{wkt}') and "
             f"contains(Name,'S5P_L2__NO2') and "

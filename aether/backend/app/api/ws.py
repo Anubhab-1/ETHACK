@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 from sqlalchemy import func
@@ -105,7 +105,7 @@ async def websocket_live_aqi(
                         .all()
                     )
 
-                    points = []
+                    points: list[dict[str, Any]] = []
                     for r in readings:
                         if r.station_id in station_map:
                             s = station_map[r.station_id]

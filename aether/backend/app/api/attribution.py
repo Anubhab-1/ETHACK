@@ -362,6 +362,7 @@ def broadcast_alerts(
     action.status = "deployed"
 
     # Attempt real Twilio SMS if credentials are configured
+    settings = get_settings()
     twilio_status = "dry_run"
     if (
         settings.twilio_account_sid

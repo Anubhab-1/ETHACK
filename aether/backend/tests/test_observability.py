@@ -1,4 +1,3 @@
-import pytest
 
 def test_health_check_observability(client):
     response = client.get("/api/health")

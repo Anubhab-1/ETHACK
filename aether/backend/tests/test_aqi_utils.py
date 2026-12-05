@@ -3,7 +3,6 @@ Unit tests for AQI utility functions.
 Tests the canonical aqi_to_category, idw_interpolate, and haversine_km.
 """
 from __future__ import annotations
-import pytest
 from app.api.aqi import aqi_to_category, idw_interpolate
 
 

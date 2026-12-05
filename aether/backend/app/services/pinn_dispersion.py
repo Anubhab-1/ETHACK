@@ -24,7 +24,7 @@ except Exception:
     TORCH_AVAILABLE = False
 
     # Stub nn.Module for class inheritance when PyTorch is absent
-    class nn:
+    class nn:  # type: ignore[no-redef]
         class Module:
             pass
 

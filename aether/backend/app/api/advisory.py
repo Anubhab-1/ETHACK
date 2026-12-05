@@ -353,37 +353,38 @@ def ask_advisory(request: AdvisoryRequest, db: Session = Depends(get_db)):
         answer = get_offline_advisory(request.question, aqi, category, lang)
 
     # Fall back to general template
-    if not answer:
+    resolved_answer: str = answer or ""
+    if not resolved_answer:
         templates = ADVISORY_TEMPLATES.get(lang, ADVISORY_TEMPLATES["en"])
         template = templates.get(category, templates["Moderate"])
-        answer = template.format(aqi=round(aqi, 0) if aqi is not None else "N/A")
+        resolved_answer = template.format(aqi=round(aqi, 0) if aqi is not None else "N/A")
 
         # Add question context
         q_lower = request.question.lower()
         if "jog" in q_lower or "run" in q_lower or "exercise" in q_lower:
             if lang == "en":
-                answer += (
+                resolved_answer += (
                     " Consider exercising indoors or early morning when AQI is lower."
                 )
             elif lang == "bn":
-                answer += " ভোরবেলা বা ঘরের ভেতরে ব্যায়াম করার কথা বিবেচনা করুন।"
+                resolved_answer += " ভোরবেলা বা ঘরের ভেতরে ব্যায়াম করার কথা বিবেচনা করুন।"
             elif lang == "hi":
-                answer += " जब AQI कम हो तब सुबह जल्दी या घर के अंदर व्यायाम करने पर विचार करें।"
+                resolved_answer += " जब AQI कम हो तब सुबह जल्दी या घर के अंदर व्यायाम करने पर विचार करें।"
         elif "school" in q_lower or "children" in q_lower or "kids" in q_lower:
             if lang == "en" and category in ["Poor", "Very Poor", "Severe"]:
-                answer += " Keep children indoors and contact school authorities regarding outdoor activities."
+                resolved_answer += " Keep children indoors and contact school authorities regarding outdoor activities."
             elif lang == "bn" and category in ["Poor", "Very Poor", "Severe"]:
-                answer += (
+                resolved_answer += (
                     " শিশুদের ঘরের ভেতরে রাখুন এবং স্কুলে বাইরের কার্যক্রম সম্পর্কে জিজ্ঞেস করুন।"
                 )
             elif lang == "hi" and category in ["Poor", "Very Poor", "Severe"]:
-                answer += " बच्चों को घर के अंदर रखें और बाहरी गतिविधियों के बारे में स्कूल प्रशासन से संपर्क करें।"
+                resolved_answer += " बच्चों को घर के अंदर रखें और बाहरी गतिविधियों के बारे में स्कूल प्रशासन से संपर्क करें।"
 
     # Log to DB
     log = AdvisoryLog(
         session_id=session_id,
         question=request.question,
-        answer=answer,
+        answer=resolved_answer,
         language=lang,
         lat=request.lat,
         lon=request.lon,
@@ -392,7 +393,7 @@ def ask_advisory(request: AdvisoryRequest, db: Session = Depends(get_db)):
     db.commit()
 
     return AdvisoryResponse(
-        answer=answer,
+        answer=resolved_answer,
         aqi=aqi,
         category=category,
         language=lang,
@@ -501,7 +502,8 @@ def get_briefing(city: str = Query("Kolkata"), db: Session = Depends(get_db)):
         "NW",
         "NNW",
     ]
-    wind_compass = compass[int((wind_dir / 22.5) + 0.5) % 16]
+    wind_dir_val = float(wind_dir if wind_dir is not None else 180.0)
+    wind_compass = compass[int((wind_dir_val / 22.5) + 0.5) % 16]
     hotspot_str = ", ".join([f"{w.name} (AQI {round(aqi)})" for w, aqi in top_hotspots])
 
     briefing_markdown = None

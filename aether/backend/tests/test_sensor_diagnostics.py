@@ -4,9 +4,7 @@ Unit and integration tests for sensor diagnostics, drift detection, and self-hea
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
-import pytest
-from fastapi.testclient import TestClient
+from datetime import datetime, timedelta
 
 from app.models import Reading, Station, VerificationReading
 

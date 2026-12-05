@@ -196,7 +196,7 @@ def get_forecast_backtest(
             key = r.measured_at.strftime("%H:00")
             hourly.setdefault(key, []).append(float(r.aqi))
 
-    points = []
+    points: list[dict[str, str | float]] = []
     if len(hourly) >= 6:
         for idx, (label, vals) in enumerate(list(hourly.items())[-hours:]):
             actual = round(sum(vals) / len(vals), 1)
@@ -232,8 +232,8 @@ def get_forecast_backtest(
                 "abs_error": round(abs(predicted - actual), 1),
             })
 
-    rmse = round(math.sqrt(sum((p["predicted_aqi"] - p["actual_aqi"]) ** 2 for p in points) / max(1, len(points))), 2)
-    mae = round(sum(p["abs_error"] for p in points) / max(1, len(points)), 2)
+    rmse = round(math.sqrt(sum((float(p["predicted_aqi"]) - float(p["actual_aqi"])) ** 2 for p in points) / max(1, len(points))), 2)
+    mae = round(sum(float(p["abs_error"]) for p in points) / max(1, len(points)), 2)
 
     return {
         "city": city,

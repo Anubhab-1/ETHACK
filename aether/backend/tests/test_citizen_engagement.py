@@ -5,8 +5,7 @@ Unit and integration tests for citizen subscriptions, alerts, and incident repor
 from __future__ import annotations
 
 from datetime import datetime
-import pytest
-from app.models import CitizenReport, CitizenAlertSubscription, Ward, Station, Reading
+from app.models import CitizenAlertSubscription, Ward, Station, Reading
 from app.services.citizen_notifier import evaluate_citizen_alerts
 
 def test_citizen_report_photo_and_status(client, db):

@@ -3,7 +3,6 @@ Unit tests for the source attribution engine.
 Validates heuristic scoring logic with known inputs and outputs.
 """
 from __future__ import annotations
-import pytest
 from unittest.mock import MagicMock
 from app.services.attributor import attribute_sources
 

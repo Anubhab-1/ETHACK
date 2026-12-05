@@ -3,7 +3,6 @@ Unit tests for enforcement priority scoring.
 Validates the formula: severity (35%) + exposure (25%) + actionability (20%) + trend (20%)
 """
 from __future__ import annotations
-import pytest
 from unittest.mock import MagicMock
 from app.services.enforcement_scorer import compute_priority, generate_action_text
 

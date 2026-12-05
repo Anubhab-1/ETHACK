@@ -11,6 +11,7 @@ import logging
 import math
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -30,7 +31,7 @@ except ImportError:
     TORCH_AVAILABLE = False
 
     # Stub nn.Module when PyTorch is not installed
-    class nn:
+    class nn:  # type: ignore[no-redef]
         class Module:
             pass
 
@@ -269,7 +270,7 @@ def train_model(city: str, db: Session) -> dict:
         import xgboost as xgb
         from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
     except ImportError:
-        results = {}
+        results: dict[str, Any] = {}
         for horizon in [24, 48, 72]:
             model_file = MODEL_PATH / f"{city.lower()}_{horizon}h.json"
             model_file.touch(exist_ok=True)
@@ -482,7 +483,7 @@ def predict_aqi(ward: Ward, db: Session) -> list[dict]:
 
     # ── 3. Check for trained XGBoost model ─────────────────────────────────
     use_xgboost = False
-    xgb_models: dict[int, object] = {}
+    xgb_models: dict[int, Any] = {}
     for horizon in [24, 48, 72]:
         model_file = MODEL_PATH / f"{city.lower()}_{horizon}h.json"
         if model_file.exists():
@@ -519,7 +520,7 @@ def predict_aqi(ward: Ward, db: Session) -> list[dict]:
     if low_completeness:
         ci_width = min(0.45, ci_width + 0.08)
 
-    forecasts = []
+    forecasts: list[dict[str, Any]] = []
     prev_aqi = current_aqi
 
     for hour in range(1, 73):

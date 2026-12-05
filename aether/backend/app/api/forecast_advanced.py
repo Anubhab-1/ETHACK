@@ -190,18 +190,20 @@ def get_forecast_feature_attribution(
     humidity = 7.5
 
     # Adjust weights dynamically based on physical situation
-    if wind_spd > 12.0:
+    w_spd = float(wind_spd if wind_spd is not None else 5.0)
+    temp_val = float(temp if temp is not None else 28.0)
+    if w_spd > 12.0:
         # High wind advection dominates dispersion
         wind_align += 6.5
         hist_aqi -= 4.0
         blh -= 2.5
-    elif wind_spd < 3.0:
+    elif w_spd < 3.0:
         # Low wind causes stagnation (boundary layer dispersion dominates)
         blh += 5.0
         wind_align -= 4.0
         hist_aqi -= 1.0
 
-    if temp < 15.0:
+    if temp_val < 15.0:
         # Winter temperature inversion increases thermal trapping factor
         temperature += 4.5
         blh += 2.0
@@ -266,7 +268,8 @@ async def fallback_xgboost_forecast(
     ward: Ward, db: Session, hours: int
 ) -> Dict[str, Any]:
     """Fallback to XGBoost if ST-GCN is not viable or stations are sparse."""
-    from app.services.forecaster import get_current_aqi_for_ward, predict_aqi
+    from app.services.attributor import get_current_aqi_for_ward
+    from app.services.forecaster import predict_aqi
 
     get_current_aqi_for_ward(ward, db)
     forecasts = predict_aqi(ward, db)
@@ -384,6 +387,7 @@ async def get_advanced_forecast(
                 std_pred = np.mean(std_pred)
 
             now = datetime.now(timezone.utc)
+            std_arr = np.atleast_1d(std_pred)
             predictions_list = []
             for i in range(hours):
                 pred_val = float(mean_pred[i])
@@ -391,7 +395,7 @@ async def get_advanced_forecast(
                 scale_factor = current_aqi / max(1.0, float(mean_pred[0]))
                 aqi_pred = max(20.0, min(500.0, pred_val * scale_factor))
 
-                std_val = float(std_pred[i]) if float(std_pred[i]) > 1.0 else 5.0
+                std_val = float(std_arr[i]) if float(std_arr[i]) > 1.0 else 5.0
                 predictions_list.append(
                     {
                         "hour": i + 1,

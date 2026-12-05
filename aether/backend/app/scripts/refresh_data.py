@@ -6,7 +6,6 @@ import logging
 
 from sqlalchemy.orm import Session
 
-from app.models import Station
 
 logger = logging.getLogger(__name__)
 

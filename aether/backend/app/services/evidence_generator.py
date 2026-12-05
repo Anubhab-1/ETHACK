@@ -143,7 +143,8 @@ def generate_evidence_package(
         nearest_ward = min(
             wards,
             key=lambda w: math.sqrt(
-                (w.lat - industry["lat"]) ** 2 + (w.lon - industry["lon"]) ** 2
+                (w.lat - float(str(industry["lat"]))) ** 2
+                + (w.lon - float(str(industry["lon"]))) ** 2
             ),
         )
 
@@ -165,7 +166,10 @@ def generate_evidence_package(
 
     if nearest_ward:
         bearing = calculate_bearing(
-            industry["lat"], industry["lon"], nearest_ward.lat, nearest_ward.lon
+            float(str(industry["lat"])),
+            float(str(industry["lon"])),
+            nearest_ward.lat,
+            nearest_ward.lon,
         )
         # Wind correlation is high if wind blows FROM industry TO ward
         # So wind direction should be close to the bearing angle

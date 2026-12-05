@@ -20,9 +20,9 @@ try:
     TORCH_AVAILABLE = True
 except Exception:
     TORCH_AVAILABLE = False
-    torch = None
+    torch = None  # type: ignore[assignment]
 
-    class nn:
+    class nn:  # type: ignore[no-redef]
         class Module:
             pass
 
@@ -33,7 +33,7 @@ try:
 except Exception:
     if TORCH_AVAILABLE:
 
-        class GCNConv(nn.Module):
+        class GCNConv(nn.Module):  # type: ignore[no-redef]
             def __init__(self, in_channels, out_channels):
                 super().__init__()
                 self.linear = nn.Linear(in_channels, out_channels)
@@ -42,7 +42,7 @@ except Exception:
                 return self.linear(x)
     else:
 
-        class GCNConv:
+        class GCNConv:  # type: ignore[no-redef]
             def __init__(self, *args, **kwargs):
                 pass
 

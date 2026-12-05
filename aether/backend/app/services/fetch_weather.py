@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
+from typing import Optional
 
 import requests
 from sqlalchemy.orm import Session
@@ -25,12 +26,12 @@ CITY_COORDS = {
 }
 
 
-def fetch_weather(city: str = "Kolkata", db: Session = None) -> list[dict]:
+def fetch_weather(city: str = "Kolkata", db: Optional[Session] = None) -> list[dict]:
     """Fetch hourly weather from Open-Meteo API (free, no key)."""
     coords = CITY_COORDS.get(city, CITY_COORDS["Kolkata"])
 
     try:
-        params = {
+        params: dict[str, str | int | float] = {
             "latitude": coords["lat"],
             "longitude": coords["lon"],
             "hourly": "temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,surface_pressure,precipitation",
@@ -139,7 +140,7 @@ def get_weather_forecast(city: str, hours_ahead: int = 72) -> list[dict]:
     """Fetch future weather forecast from Open-Meteo."""
     coords = CITY_COORDS.get(city, CITY_COORDS["Kolkata"])
     try:
-        params = {
+        params: dict[str, str | int | float] = {
             "latitude": coords["lat"],
             "longitude": coords["lon"],
             "hourly": "temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,surface_pressure",

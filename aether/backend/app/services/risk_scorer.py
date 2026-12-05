@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import logging
 import math
+import random
 from typing import Any, Dict, List
 
+import pandas as pd
 from sqlalchemy.orm import Session
 
 from app.models import CitizenReport, EnforcementAction, Ward, Weather
@@ -94,12 +96,12 @@ def predict_violation_risk(city: str, db: Session) -> List[Dict[str, Any]]:
             "wind_speed": wind_speed,
             "humidity": humidity,
             # Cycle encodings and synthetic interactions to match 25 feature specification
-            "complaint_density": complaints / max(1.0, w.road_density),
+            "complaint_density": complaints / max(1.0, float(w.road_density or 1.0)),
             "industrial_exposure": w.industrial_score
             * (w.school_count + w.hospital_count),
-            "wind_stagnation": 1.0 / max(0.5, wind_speed),
-            "high_temp_risk": 1.0 if temp > 30.0 else 0.0,
-            "low_wind_risk": 1.0 if wind_speed < 4.0 else 0.0,
+            "wind_stagnation": 1.0 / max(0.5, float(wind_speed or 5.0)),
+            "high_temp_risk": 1.0 if float(temp or 28.0) > 30.0 else 0.0,
+            "low_wind_risk": 1.0 if float(wind_speed or 5.0) < 4.0 else 0.0,
             "has_hospitals": 1.0 if w.hospital_count > 0 else 0.0,
             "has_schools": 1.0 if w.school_count > 0 else 0.0,
             "risk_interaction_1": w.industrial_score * w.construction_count,
@@ -168,25 +170,25 @@ def predict_violation_risk(city: str, db: Session) -> List[Dict[str, Any]]:
                 road_dens = np.random.uniform(2.0, 8.0)
                 const_cnt = np.random.uniform(0, 10.0)
                 pop = np.random.uniform(0.5, 4.0)
-                schools = np.random.uniform(0, 8.0)
+                schools_val = np.random.uniform(0, 8.0)
                 hospitals = np.random.uniform(0, 4.0)
-                complaints = np.random.uniform(0, 20.0)
+                complaints_val = np.random.uniform(0, 20.0)
                 hist_viols = np.random.uniform(0, 6.0)
                 t_c = np.random.uniform(15.0, 42.0)
                 w_s = np.random.uniform(2.0, 25.0)
                 hum = np.random.uniform(40.0, 95.0)
 
-                compl_dens = complaints / max(1.0, road_dens)
-                ind_exp = ind_score * (schools + hospitals)
+                compl_dens = complaints_val / max(1.0, road_dens)
+                ind_exp = ind_score * (schools_val + hospitals)
                 wind_stag = 1.0 / max(0.5, w_s)
                 high_temp_r = 1.0 if t_c > 30.0 else 0.0
                 low_wind_r = 1.0 if w_s < 4.0 else 0.0
                 has_hosp = 1.0 if hospitals > 0 else 0.0
-                has_sch = 1.0 if schools > 0 else 0.0
+                has_sch = 1.0 if schools_val > 0 else 0.0
                 risk_int_1 = ind_score * const_cnt
-                risk_int_2 = road_dens * complaints
-                risk_int_3 = const_cnt * complaints
-                const_exp = const_cnt * (schools + 1)
+                risk_int_2 = road_dens * complaints_val
+                risk_int_3 = const_cnt * complaints_val
+                const_exp = const_cnt * (schools_val + 1)
                 pop_dens = (pop * 100000.0) / max(1.0, road_dens)
                 hist_sev = hist_viols * 2.5
                 base_p = 0.05
@@ -196,9 +198,9 @@ def predict_violation_risk(city: str, db: Session) -> List[Dict[str, Any]]:
                     road_dens,
                     const_cnt,
                     pop,
-                    schools,
+                    schools_val,
                     hospitals,
-                    complaints,
+                    complaints_val,
                     hist_viols,
                     t_c,
                     w_s,
@@ -255,7 +257,7 @@ def predict_violation_risk(city: str, db: Session) -> List[Dict[str, Any]]:
 
     if not use_xgb:
         # Heuristic fallback probability
-        probs = []
+        probs_list: List[float] = []
         for i, w in enumerate(ward_info):
             score = (
                 w.industrial_score * 0.4
@@ -263,12 +265,12 @@ def predict_violation_risk(city: str, db: Session) -> List[Dict[str, Any]]:
                 + w.construction_count * 8.0
             ) / 100.0
             prob = min(0.95, max(0.01, 1.0 / (1.0 + math.exp(-score))))
-            probs.append(prob)
-        probs = np.array(probs)
+            probs_list.append(prob)
+        probs = np.array(probs_list)
         shap_values = None
 
     # Compile results
-    results = []
+    results: List[Dict[str, Any]] = []
     for i, w in enumerate(ward_info):
         prob = float(probs[i])
 
@@ -312,12 +314,11 @@ def predict_violation_risk(city: str, db: Session) -> List[Dict[str, Any]]:
         )
 
     # Sort by probability descending
-    results = sorted(results, key=lambda x: x["violation_probability"], reverse=True)
+    results = sorted(
+        results, key=lambda x: float(x["violation_probability"]), reverse=True
+    )
     return results
 
-
-import random
-import pandas as pd
 
 class PredictiveRiskScorer:
     """

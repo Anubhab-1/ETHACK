@@ -44,31 +44,31 @@ class AgentState(TypedDict):
 
 
 # Local tool implementations matching the specifications
-def get_weather_forecast(ward_id: str, db: Optional[Any] = None) -> Dict:
+def get_weather_forecast(ward_id: str, db: Any = None) -> Dict:
     from app.services.agent_tools import invoke_tool
 
     return invoke_tool("get_weather_forecast", {"ward_id": int(ward_id)}, db)
 
 
-def get_traffic_emissions(ward_id: str, db: Optional[Any] = None) -> Dict:
+def get_traffic_emissions(ward_id: str, db: Any = None) -> Dict:
     from app.services.agent_tools import invoke_tool
 
     return invoke_tool("get_traffic_congestion", {"ward_id": int(ward_id)}, db)
 
 
-def get_industrial_cems(ward_id: str, db: Optional[Any] = None) -> Dict:
+def get_industrial_cems(ward_id: str, db: Any = None) -> Dict:
     from app.services.agent_tools import invoke_tool
 
     return invoke_tool("get_industrial_cems", {"ward_id": int(ward_id)}, db)
 
 
-def get_vulnerable_locations(ward_id: str, db: Optional[Any] = None) -> Dict:
+def get_vulnerable_locations(ward_id: str, db: Any = None) -> Dict:
     from app.services.agent_tools import invoke_tool
 
     return invoke_tool("get_vulnerable_population", {"ward_id": int(ward_id)}, db)
 
 
-def simulate_intervention(params_str: str, db: Optional[Any] = None) -> Dict:
+def simulate_intervention(params_str: str, db: Any = None) -> Dict:
     from app.services.agent_tools import invoke_tool
 
     try:
@@ -83,7 +83,7 @@ def simulate_intervention(params_str: str, db: Optional[Any] = None) -> Dict:
     )
 
 
-def get_historical_outcomes(ward_id: str, db: Optional[Any] = None) -> Dict:
+def get_historical_outcomes(ward_id: str, db: Any = None) -> Dict:
     from app.services.agent_tools import invoke_tool
 
     return invoke_tool(
@@ -93,7 +93,7 @@ def get_historical_outcomes(ward_id: str, db: Optional[Any] = None) -> Dict:
     )
 
 
-def generate_show_cause_notice(params_str: str, db: Optional[Any] = None) -> Dict:
+def generate_show_cause_notice(params_str: str, db: Any = None) -> Dict:
     from app.services.agent_tools import invoke_tool
 
     try:
@@ -382,7 +382,7 @@ def run_agent_committee(
 
 # ─── Constitutional Framework for Agent Simulation ────────────────────────────
 
-CONSTITUTIONAL_PRINCIPLES = [
+CONSTITUTIONAL_PRINCIPLES: List[Dict[str, Any]] = [
     {
         "id": "health_first",
         "principle": "HEALTH FIRST: Vulnerable populations are protected above economic interests",
@@ -681,7 +681,9 @@ def _derive_recommendation(
         base_context += f" under directive '{custom_objective}'"
 
     # Extract tool data
-    tool_data = {tc.tool_name: tc.result for tc in tool_calls}
+    tool_data: Dict[str, Dict[str, Any]] = {
+        tc.tool_name: (tc.result or {}) for tc in tool_calls
+    }
 
     if agent_name == "Meteorological Intelligence":
         weather_data = tool_data.get("get_weather_forecast", {})

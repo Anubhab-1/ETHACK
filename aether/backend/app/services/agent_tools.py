@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import logging
 import math
-import random
 from datetime import datetime, timedelta
 from typing import Any, Dict
 
@@ -578,7 +577,7 @@ def get_historical_outcomes(
         ],
     }
 
-    precedents = historical_precedents.get(
+    precedents: list[Dict[str, Any]] = historical_precedents.get(
         action_type, historical_precedents["combined_emergency"]
     )
     avg_ate = round(sum(p["ate_ugm3"] for p in precedents) / len(precedents), 1)
@@ -802,6 +801,7 @@ def get_permit_status(ward_id: int, db: Session) -> Dict[str, Any]:
         return {"error": "Ward not found"}
 
     facilities = _ensure_ward_facilities(ward, db)
+    n_units = len(facilities)
     now = datetime.utcnow()
 
     units = []

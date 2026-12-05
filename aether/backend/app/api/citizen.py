@@ -27,6 +27,8 @@ def subscribe_citizen(payload: CitizenSubscriptionIn, db: Session = Depends(get_
     if not ward:
         raise HTTPException(status_code=404, detail="Ward not found")
 
+    from sqlalchemy import false as sa_false
+
     # Check if subscription already exists for this number/email and ward
     existing = (
         db.query(CitizenAlertSubscription)
@@ -34,10 +36,10 @@ def subscribe_citizen(payload: CitizenSubscriptionIn, db: Session = Depends(get_
             CitizenAlertSubscription.ward_id == payload.ward_id,
             (CitizenAlertSubscription.phone_number == payload.phone_number)
             if payload.phone_number
-            else False,
+            else sa_false(),
             (CitizenAlertSubscription.email == payload.email)
             if payload.email
-            else False,
+            else sa_false(),
         )
         .first()
     )

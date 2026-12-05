@@ -29,7 +29,7 @@ def fetch_openaq_baseline(lat: float, lon: float) -> dict | None:
     """
     try:
         # Check within 5km radius
-        params = {
+        params: dict[str, str | int | list[str]] = {
             "coordinates": f"{lat},{lon}",
             "radius": 5000,
             "limit": 1,
