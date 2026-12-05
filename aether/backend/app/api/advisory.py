@@ -55,19 +55,25 @@ def _get_settings():
 
 
 def get_aqi_for_location(lat: float | None, lon: float | None, db: Session) -> tuple:
-    """Get AQI for a lat/lon by finding nearest ward across all cities."""
-    if lat is None or lon is None:
-        return None, "Unknown"
-
+    """Get AQI for a lat/lon by finding nearest ward, or city/overall average if omitted."""
     wards = db.query(Ward).all()
     if not wards:
         return None, "Unknown"
 
-    nearest = min(
-        wards, key=lambda w: math.sqrt((w.lat - lat) ** 2 + (w.lon - lon) ** 2)
-    )
-    aqi = get_current_aqi_for_ward(nearest, db)
+    if lat is None or lon is None:
+        aqis = [get_current_aqi_for_ward(w, db) for w in wards]
+        valid = [a for a in aqis if a is not None]
+        if not valid:
+            return None, "Unknown"
+        aqi = round(sum(valid) / len(valid), 1)
+    else:
+        nearest = min(
+            wards, key=lambda w: math.sqrt((w.lat - lat) ** 2 + (w.lon - lon) ** 2)
+        )
+        aqi = get_current_aqi_for_ward(nearest, db)
 
+    if aqi is None:
+        return None, "Unknown"
     for lo, hi, cat in AQI_CATEGORIES:
         if lo <= aqi <= hi:
             return aqi, cat
@@ -88,7 +94,7 @@ def generate_advisory_with_llm(
         client = OpenAI(
             api_key=settings.openai_api_key,
             base_url=settings.openai_api_base or None,
-            timeout=5.0,
+            timeout=12.0,
             max_retries=0,
         )
 
@@ -113,7 +119,7 @@ def generate_advisory_with_llm(
         system_prompt = f"""You are AETHER, an air quality health advisor for Kolkata, Delhi, and Mumbai residents.
 Answer in {lang} only. Be concise (2-3 sentences max).
 Include specific AQI numbers and actionable advice.
-Current AQI: {aqi or "Unknown"} ({category})
+Current AQI: {aqi if aqi is not None else "Unknown"} ({category})
 Base your advice on the air quality data and environmental regulations provided below if applicable.{rag_context}"""
 
         response = client.chat.completions.create(
@@ -122,11 +128,14 @@ Base your advice on the air quality data and environmental regulations provided 
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": request.question},
             ],
-            max_tokens=200,
+            max_tokens=350,
             temperature=0.3,
-            timeout=5.0,
+            timeout=12.0,
         )
-        return response.choices[0].message.content.strip()
+        content = response.choices[0].message.content
+        if not content:
+            return None
+        return content.strip()
     except Exception as e:
         logger.warning(f"LLM advisory failed: {e}")
         return None
@@ -190,7 +199,7 @@ OFFLINE_TOPIC_ADVISORIES = {
             "Moderate": "আপনি বাইরে ব্যায়াম করতে পারেন, তবে বুকে অস্বস্তি বা কাশি হলে তীব্রতা কমিয়ে ঘরের ভেতরে যান।",
             "Poor": "বাইরে দৌড়াদৌড়ি, সাইকেল চালানো বা ভারী ব্যায়াম বন্ধ রাখুন। জোরে শ্বাস নিলে ক্ষতিকর ধূলিকণা ফুসফুসের গভীরে চলে যায়।",
             "Very Poor": "ঘরের ভেতরে থাকুন — বাইরে ব্যায়াম করা স্বাস্থ্যের জন্য অত্যন্ত ঝুঁকিপূর্ণ। সমস্ত কসরত ঘরের ভেতরে করুন।",
-            "Severe": "জরুরি অবস্থা — বাইরে কোনো ধরনের শারীরিক কসরত বা ব্যায়াম করবেন... বাতাস সরাসরি ফুসফুসের ক্ষতি করতে পারে।",
+            "Severe": "জরুরি অবস্থা — বাইরে কোনো ধরনের শারীরিক কসরত বা ব্যায়াম করবেন না। এই বাতাস সরাসরি ফুসফুসের ক্ষতি করতে পারে।",
         },
         "sensitive": {
             "Good": "শিশু, বয়স্ক এবং শ্বাসকষ্টের রোগীদের জন্য সম্পূর্ণ নিরাপদ পরিবেশ।",
@@ -518,7 +527,7 @@ def ask_advisory(request: AdvisoryRequest, db: Session = Depends(get_db)):
     if not answer:
         templates = ADVISORY_TEMPLATES.get(lang, ADVISORY_TEMPLATES["en"])
         template = templates.get(category, templates["Moderate"])
-        answer = template.format(aqi=round(aqi, 0) if aqi else "N/A")
+        answer = template.format(aqi=round(aqi, 0) if aqi is not None else "N/A")
 
         # Add question context
         q_lower = request.question.lower()
@@ -529,6 +538,8 @@ def ask_advisory(request: AdvisoryRequest, db: Session = Depends(get_db)):
                 )
             elif lang == "bn":
                 answer += " ভোরবেলা বা ঘরের ভেতরে ব্যায়াম করার কথা বিবেচনা করুন।"
+            elif lang == "hi":
+                answer += " जब AQI कम हो तब सुबह जल्दी या घर के अंदर व्यायाम करने पर विचार करें।"
         elif "school" in q_lower or "children" in q_lower or "kids" in q_lower:
             if lang == "en" and category in ["Poor", "Very Poor", "Severe"]:
                 answer += " Keep children indoors and contact school authorities regarding outdoor activities."
@@ -536,6 +547,8 @@ def ask_advisory(request: AdvisoryRequest, db: Session = Depends(get_db)):
                 answer += (
                     " শিশুদের ঘরের ভেতরে রাখুন এবং স্কুলে বাইরের কার্যক্রম সম্পর্কে জিজ্ঞেস করুন।"
                 )
+            elif lang == "hi" and category in ["Poor", "Very Poor", "Severe"]:
+                answer += " बच्चों को घर के अंदर रखें और बाहरी गतिविधियों के बारे में स्कूल प्रशासन से संपर्क करें।"
 
     # Log to DB
     log = AdvisoryLog(
@@ -670,7 +683,7 @@ def get_briefing(city: str = Query("Kolkata"), db: Session = Depends(get_db)):
             client = OpenAI(
                 api_key=settings.openai_api_key,
                 base_url=settings.openai_api_base or None,
-                timeout=5.0,
+                timeout=12.0,
                 max_retries=0,
             )
 
@@ -696,9 +709,10 @@ Current Parameters:
                 ],
                 max_tokens=250,
                 temperature=0.3,
-                timeout=5.0,
+                timeout=12.0,
             )
-            briefing_markdown = response.choices[0].message.content.strip()
+            raw_content = response.choices[0].message.content
+            briefing_markdown = raw_content.strip() if raw_content else None
         except Exception as e:
             logger.warning(f"Failed to generate LLM briefing: {e}")
 
@@ -721,3 +735,24 @@ Current Parameters:
 * *Immediate Recommendation:* Deploy anti-smog water sprinklers to **{top_hotspots[0][0].name}** to control construction dust before rush hour.
 """
     return {"city": city, "briefing": briefing_markdown}
+
+
+@router.get("/advisory/history")
+def get_advisory_history(session_id: str, db: Session = Depends(get_db)):
+    """Fetch conversation history for a given advisory session_id."""
+    logs = (
+        db.query(AdvisoryLog)
+        .filter(AdvisoryLog.session_id == session_id)
+        .order_by(AdvisoryLog.id.asc())
+        .all()
+    )
+    return [
+        {
+            "id": log.id,
+            "session_id": log.session_id,
+            "question": log.question,
+            "answer": log.answer,
+            "language": log.language,
+        }
+        for log in logs
+    ]

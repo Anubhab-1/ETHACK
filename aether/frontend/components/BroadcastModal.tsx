@@ -7,7 +7,7 @@
  */
 
 import { useState, useEffect, useCallback } from "react";
-import { api } from "@/lib/api";
+import { api, NotificationAuditItem } from "@/lib/api";
 import { getAQIColor } from "@/lib/aqi-colors";
 
 interface BroadcastModalProps {
@@ -44,6 +44,12 @@ export function BroadcastModal({
   const [alertsSent, setAlertsSent] = useState(0);
   const [alertsConfirmed, setAlertsConfirmed] = useState(0);
   const [broadcasting, setBroadcasting] = useState(false);
+  const [auditLogs, setAuditLogs] = useState<NotificationAuditItem[]>([]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    api.listNotifications().then(setAuditLogs).catch(() => {});
+  }, [isOpen, alertsSent]);
 
   // WhatsApp Simulated State
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
@@ -516,6 +522,28 @@ export function BroadcastModal({
               style={{ width: `${confirmPercent}%` }}
             />
           </div>
+
+          {auditLogs.length > 0 && (
+            <div className="pt-2 border-t border-white/5 space-y-1.5 max-h-28 overflow-y-auto">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                Recent Persisted Dispatch Logs
+              </div>
+              {auditLogs.slice(0, 4).map((log) => (
+                <div key={log.id} className="flex items-center justify-between text-[10px] bg-gray-950/70 px-2 py-1 rounded border border-white/5">
+                  <span className="truncate text-gray-300 max-w-[180px]">{log.ward_name} · {log.recipient_count} sub(s)</span>
+                  <span className={`font-mono uppercase px-1.5 py-0.5 rounded ${
+                    log.delivery_status === "sent"
+                      ? "bg-emerald-500/20 text-emerald-300"
+                      : log.delivery_status === "dry_run"
+                      ? "bg-amber-500/20 text-amber-300"
+                      : "bg-rose-500/20 text-rose-300"
+                  }`}>
+                    {log.delivery_status}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
       </div>

@@ -199,63 +199,92 @@ def get_traffic_congestion(ward_id: int, db: Session) -> Dict[str, Any]:
 # ─── Tool: Industrial CEMS ────────────────────────────────────────────────────
 
 
+def _ensure_ward_facilities(ward, db: Session):
+    """Ensure persisted IndustrialFacility rows exist for a ward (deterministic initial seed)."""
+    from app.models import IndustrialFacility
+
+    facilities = (
+        db.query(IndustrialFacility)
+        .filter(IndustrialFacility.ward_id == ward.id)
+        .all()
+    )
+    if facilities:
+        return facilities
+
+    n_units = max(2, min(6, int((ward.industrial_score or 20) / 12)))
+    types = ["Foundry", "Textile", "Chemical", "Brick Kiln", "Power Plant"]
+    now = datetime.utcnow()
+    created = []
+    for i in range(n_units):
+        idx = (ward.ward_no + i) % len(types)
+        ind_type = types[idx]
+        pm_rate = round(max(12.0, (ward.industrial_score or 25) * 0.45 + (i * 4.5)), 1)
+        violations = (ward.ward_no + i) % 3
+        status = "violation" if violations >= 2 else "warning" if violations == 1 else "compliant"
+        fac = IndustrialFacility(
+            ward_id=ward.id,
+            city=ward.city,
+            name=f"{ward.name} {ind_type} Unit #{i + 1}",
+            industry_type=ind_type,
+            compliance_status=status,
+            permit_expires_at=now + timedelta(days=90 - ((ward.ward_no * 13 + i * 37) % 140)),
+            last_inspected_at=now - timedelta(days=15 + ((ward.ward_no * 7 + i * 29) % 120)),
+            violation_count=violations,
+            estimated_pm25_kg_day=pm_rate,
+        )
+        db.add(fac)
+        created.append(fac)
+    db.commit()
+    for fac in created:
+        db.refresh(fac)
+    return created
+
+
 def get_industrial_cems(ward_id: int, db: Session) -> Dict[str, Any]:
-    """Get Continuous Emission Monitoring data for industrial stacks."""
+    """Get Continuous Emission Monitoring data for persisted IndustrialFacility stacks."""
     ward = db.query(Ward).filter(Ward.id == ward_id).first()
     if not ward:
         return {"error": "Ward not found"}
 
-    # Generate realistic CEMS stacks based on industrial_score
-    n_stacks = max(1, int(ward.industrial_score / 20))
+    facilities = _ensure_ward_facilities(ward, db)
     now = datetime.utcnow()
 
     stacks = []
     violations = 0
-    for i in range(n_stacks):
-        # CPCB norms: PM ≤ 150 mg/Nm³ for large industries
-        baseline = ward.industrial_score * 8 + random.uniform(-30, 80)
-        current_pm = round(max(20, baseline), 1)
+    for i, fac in enumerate(facilities):
+        current_pm = round(max(25.0, fac.estimated_pm25_kg_day * 4.2), 1)
         norm_limit = 150.0
-        status = "NON_COMPLIANT" if current_pm > norm_limit else "COMPLIANT"
+        status = "NON_COMPLIANT" if fac.compliance_status == "violation" or current_pm > norm_limit else "COMPLIANT"
         if status == "NON_COMPLIANT":
             violations += 1
 
-        # Trend: rising means they're ramping up
-        trend_24h = random.choice(["RISING", "STABLE", "FALLING"])
-        days_since_inspection = random.randint(5, 180)
+        days_since = (now - fac.last_inspected_at).days if fac.last_inspected_at else 60
+        trend_24h = "RISING" if fac.violation_count >= 2 else "STABLE" if fac.violation_count == 1 else "FALLING"
 
         stacks.append(
             {
                 "stack_id": f"STACK-{ward.ward_no:03d}-{i + 1:02d}",
-                "industry_type": random.choice(
-                    ["Foundry", "Textile", "Chemical", "Brick_Kiln", "Power_Plant"]
-                ),
+                "facility_name": fac.name,
+                "industry_type": fac.industry_type,
                 "latitude": ward.lat + (i * 0.002),
                 "longitude": ward.lon + (i * 0.002),
                 "pm25_mg_nm3": current_pm,
                 "pm10_mg_nm3": round(current_pm * 1.6, 1),
-                "so2_mg_nm3": round(
-                    ward.industrial_score * 0.5 + random.uniform(0, 20), 1
-                ),
-                "nox_mg_nm3": round(
-                    ward.industrial_score * 0.3 + random.uniform(0, 15), 1
-                ),
+                "so2_mg_nm3": round(ward.industrial_score * 0.5 + i * 3.2, 1),
+                "nox_mg_nm3": round(ward.industrial_score * 0.3 + i * 2.4, 1),
                 "norm_limit_pm_mg_nm3": norm_limit,
                 "compliance_status": status,
                 "exceedance_factor": round(current_pm / norm_limit, 2)
                 if status == "NON_COMPLIANT"
                 else None,
                 "emission_trend_24h": trend_24h,
-                "days_since_inspection": days_since_inspection,
-                "last_inspection_date": (
-                    now - timedelta(days=days_since_inspection)
-                ).strftime("%Y-%m-%d"),
-                "permit_valid_until": (
-                    now + timedelta(days=random.randint(-30, 365))
-                ).strftime("%Y-%m-%d"),
+                "days_since_inspection": days_since,
+                "last_inspection_date": fac.last_inspected_at.strftime("%Y-%m-%d") if fac.last_inspected_at else now.strftime("%Y-%m-%d"),
+                "permit_valid_until": fac.permit_expires_at.strftime("%Y-%m-%d") if fac.permit_expires_at else now.strftime("%Y-%m-%d"),
             }
         )
 
+    n_stacks = len(stacks)
     total_pm25_contribution = round(
         sum(s["pm25_mg_nm3"] * 0.3 for s in stacks) / max(1, n_stacks), 1
     )
@@ -772,17 +801,17 @@ def get_permit_status(ward_id: int, db: Session) -> Dict[str, Any]:
     if not ward:
         return {"error": "Ward not found"}
 
-    n_units = max(1, int(ward.industrial_score / 15))
+    facilities = _ensure_ward_facilities(ward, db)
     now = datetime.utcnow()
 
     units = []
     expired_count = 0
     overdue_inspection = 0
 
-    for i in range(n_units):
-        days_to_expiry = random.randint(-60, 400)
-        days_since_inspection = random.randint(10, 200)
-        violation_count = random.randint(0, 5)
+    for i, fac in enumerate(facilities):
+        days_to_expiry = (fac.permit_expires_at - now).days if fac.permit_expires_at else 30
+        days_since_inspection = (now - fac.last_inspected_at).days if fac.last_inspected_at else 45
+        violation_count = fac.violation_count
 
         permit_status = (
             "EXPIRED"
@@ -799,13 +828,10 @@ def get_permit_status(ward_id: int, db: Session) -> Dict[str, Any]:
         units.append(
             {
                 "unit_id": f"IND-{ward.ward_no:03d}-{i + 1:02d}",
-                "industry_type": random.choice(
-                    ["Foundry", "Chemical", "Textile", "Brick Kiln"]
-                ),
+                "facility_name": fac.name,
+                "industry_type": fac.industry_type,
                 "permit_status": permit_status,
-                "permit_expiry": (now + timedelta(days=days_to_expiry)).strftime(
-                    "%Y-%m-%d"
-                ),
+                "permit_expiry": (fac.permit_expires_at or now).strftime("%Y-%m-%d"),
                 "days_since_last_inspection": days_since_inspection,
                 "historical_violations": violation_count,
                 "risk_score": round(

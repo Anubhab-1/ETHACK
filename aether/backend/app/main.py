@@ -6,10 +6,12 @@ Urban Air Quality Intelligence Platform
 from __future__ import annotations
 
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
 from app.database import create_tables
@@ -20,6 +22,20 @@ logging.basicConfig(
 )
 logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
+
+if settings.sentry_dsn:
+    try:
+        # pyrefly: ignore[missing-import]
+        import sentry_sdk
+
+        sentry_sdk.init(
+            dsn=settings.sentry_dsn,
+            traces_sample_rate=settings.sentry_traces_sample_rate,
+            environment=settings.app_env,
+        )
+        logger.info("Sentry monitoring initialized.")
+    except Exception as exc:
+        logger.warning(f"Sentry initialization failed (non-critical): {exc}")
 
 
 @asynccontextmanager
@@ -40,7 +56,7 @@ async def lifespan(app: FastAPI):
 
         db = SessionLocal()
         try:
-            from datetime import datetime
+            from datetime import datetime, timezone
 
             from app.models import CitizenReport, Station, Ward
 
@@ -82,7 +98,7 @@ async def lifespan(app: FastAPI):
                             lon=kolkata_wards[0].lon - 0.001,
                             status="pending",
                             upvote_count=4,
-                            created_at=datetime.utcnow(),
+                            created_at=datetime.now(timezone.utc),
                         )
                     )
                     reports.append(
@@ -97,7 +113,7 @@ async def lifespan(app: FastAPI):
                             lon=kolkata_wards[1].lon + 0.0005,
                             status="pending",
                             upvote_count=2,
-                            created_at=datetime.utcnow(),
+                            created_at=datetime.now(timezone.utc),
                         )
                     )
                     reports.append(
@@ -112,7 +128,7 @@ async def lifespan(app: FastAPI):
                             lon=kolkata_wards[2].lon + 0.0002,
                             status="verified",
                             upvote_count=6,
-                            created_at=datetime.utcnow(),
+                            created_at=datetime.now(timezone.utc),
                         )
                     )
                 if len(delhi_wards) >= 1:
@@ -128,7 +144,7 @@ async def lifespan(app: FastAPI):
                             lon=delhi_wards[0].lon - 0.0008,
                             status="pending",
                             upvote_count=3,
-                            created_at=datetime.utcnow(),
+                            created_at=datetime.now(timezone.utc),
                         )
                     )
                 if len(mumbai_wards) >= 1:
@@ -144,7 +160,7 @@ async def lifespan(app: FastAPI):
                             lon=mumbai_wards[0].lon + 0.001,
                             status="pending",
                             upvote_count=8,
-                            created_at=datetime.utcnow(),
+                            created_at=datetime.now(timezone.utc),
                         )
                     )
 
@@ -155,17 +171,22 @@ async def lifespan(app: FastAPI):
                         f"Successfully seeded {len(reports)} mock citizen reports."
                     )
 
-            # Run the first CPCB/weather refresh synchronously (blocking)
-            try:
-                from app.scripts.refresh_data import refresh_all
+            # Run the first CPCB/weather refresh in a background thread so startup is non-blocking
+            import threading
 
-                logger.info(
-                    "📡 Running initial database CPCB/weather refresh synchronously..."
-                )
-                refresh_all(db)
-                logger.info("📡 Initial database refresh complete.")
-            except Exception as e:
-                logger.error(f"Startup data refresh error: {e}")
+            def _bg_refresh():
+                bg_db = SessionLocal()
+                try:
+                    from app.scripts.refresh_data import refresh_all
+                    logger.info("📡 Running initial database CPCB/weather refresh in background...")
+                    refresh_all(bg_db)
+                    logger.info("📡 Initial database refresh complete.")
+                except Exception as exc:
+                    logger.error(f"Startup data refresh error: {exc}")
+                finally:
+                    bg_db.close()
+
+            threading.Thread(target=_bg_refresh, daemon=True).start()
         except Exception as e:
             logger.error(f"Startup database/seeding error: {e}")
         finally:
@@ -177,8 +198,10 @@ async def lifespan(app: FastAPI):
             from app.services.knowledge_graph import seed_knowledge_graph
 
             kg_db = KGSession()
-            seed_knowledge_graph(db=kg_db, city="Kolkata")
-            kg_db.close()
+            try:
+                seed_knowledge_graph(db=kg_db, city="Kolkata")
+            finally:
+                kg_db.close()
             logger.info("🕸️  AETHER Knowledge Graph seeded (NetworkX — Neo4j-swappable)")
         except Exception as e:
             logger.warning(f"Knowledge graph seed failed (non-critical): {e}")
@@ -218,21 +241,70 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS — include localhost + all Vercel preview/production deployments
-origins = [o.strip() for o in settings.allowed_origins.split(",")]
-# Always allow localhost dev origins
-for dev_origin in ["http://localhost:3000", "http://127.0.0.1:3000"]:
-    if dev_origin not in origins:
-        origins.append(dev_origin)
+# CORS — explicit allowed origins (no wildcard regex in production)
+origins = [o.strip() for o in settings.allowed_origins.split(",") if o.strip()]
+for default_origin in [
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "https://aether.anubhab.cv",
+]:
+    if default_origin not in origins:
+        origins.append(default_origin)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
-    allow_origin_regex=r"https://.*\.(vercel\.app|railway\.app|up\.railway\.app|onrender\.com)$",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Sliding-window rate limiter (Redis-backed when REDIS_URL is set, else in-memory)
+_RATE_LIMITS: dict[tuple[str, str], int] = {
+    ("POST", "/api/advisory/ask"): 20,
+    ("POST", "/api/reports"): 15,
+    ("POST", "/api/auth/login"): 20,
+    ("POST", "/api/auth/register"): 10,
+}
+
+
+@app.middleware("http")
+async def rate_limit_middleware(request, call_next):
+    import os
+    import sys
+    from fastapi.responses import JSONResponse
+    from app.services.cache_store import check_rate_limit
+
+    is_testing = os.environ.get("APP_ENV") == "testing" or "pytest" in sys.modules
+    limit = _RATE_LIMITS.get((request.method, request.url.path))
+    if limit and not is_testing:
+        client_ip = request.client.host if request.client else "unknown"
+        key = f"{client_ip}:{request.method}:{request.url.path}"
+        if not check_rate_limit(key, limit, window_seconds=60):
+            return JSONResponse(
+                status_code=429,
+                content={
+                    "error": "Too Many Requests",
+                    "detail": f"Rate limit exceeded ({limit} requests/minute). Please try again shortly.",
+                },
+            )
+    return await call_next(request)
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request, exc: Exception):
+    from fastapi.responses import JSONResponse
+
+    req_id = getattr(request.state, "request_id", None)
+    logger.error(f"[{req_id}] Unhandled exception on {request.url.path}: {exc}")
+    return JSONResponse(
+        status_code=500,
+        content={
+            "error": "Internal Server Error",
+            "detail": "An unexpected server error occurred.",
+            "request_id": req_id,
+        },
+    )
 
 
 @app.middleware("http")
@@ -272,6 +344,7 @@ from app.api import (  # noqa: E402
     aqi,
     attribution,
     attribution_advanced,
+    auth,
     causal_impact,
     citizen,
     diagnostics,
@@ -285,6 +358,7 @@ from app.api import (  # noqa: E402
     ws,
 )
 
+app.include_router(auth.router, prefix="/api", tags=["Auth"])
 app.include_router(health.router, prefix="/api", tags=["Health"])
 app.include_router(aqi.router, prefix="/api", tags=["AQI"])
 app.include_router(forecast.router, prefix="/api", tags=["Forecast"])
@@ -304,6 +378,12 @@ app.include_router(attribution_advanced.router, tags=["Attribution Advanced"])
 app.include_router(causal_impact.router, tags=["Causal Impact"])
 app.include_router(enforcement_advanced.router, tags=["Enforcement Advanced"])
 app.include_router(agents_advanced.router, tags=["Agents Advanced"])
+
+_UPLOADS_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads"
+)
+os.makedirs(_UPLOADS_DIR, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=_UPLOADS_DIR), name="uploads")
 
 
 @app.get("/")

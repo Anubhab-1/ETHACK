@@ -47,6 +47,12 @@ class Settings(BaseSettings):
         "https://air-quality-api.open-meteo.com/v1/air-quality"
     )
 
+    # Monitoring (Sentry), Redis & NASA FIRMS
+    sentry_dsn: str = ""
+    sentry_traces_sample_rate: float = 0.1
+    nasa_firms_map_key: str = ""
+    redis_url: str = ""
+
     class Config:
         env_file = ".env"
         env_file_encoding = "utf-8"

@@ -108,6 +108,10 @@ export function AgentCommitteeModal({
   const [expandedTool, setExpandedTool] = useState<string | null>(null);
   const [historyLogs, setHistoryLogs] = useState<any[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [signature, setSignature] = useState("");
+  const [signOffTargetType, setSignOffTargetType] = useState("Industrial Restriction");
+  const [approvedAction, setApprovedAction] = useState<any>(null);
+  const [approving, setApproving] = useState(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -134,11 +138,6 @@ export function AgentCommitteeModal({
     setApprovedAction(null);
     setSignOffTargetType("Industrial Restriction");
   }, [isOpen, wardId]);
-
-  const [signature, setSignature] = useState("");
-  const [signOffTargetType, setSignOffTargetType] = useState("Industrial Restriction");
-  const [approvedAction, setApprovedAction] = useState<any>(null);
-  const [approving, setApproving] = useState(false);
 
   const handleApprove = async () => {
     if (!signature.trim() || !response) return;

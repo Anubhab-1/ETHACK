@@ -5,8 +5,9 @@
  * Now shows 72 hourly points (not 3 aggregated) with Open-Meteo weather overlay.
  */
 
+import { useId } from "react";
 import {
-  Area, XAxis, YAxis, CartesianGrid, Tooltip,
+  Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Brush,
   ResponsiveContainer, ReferenceLine, Line, ComposedChart,
 } from "recharts";
 import { ForecastPoint } from "@/lib/api";
@@ -33,6 +34,7 @@ const CustomTooltip = ({ active, payload, label }: any) => {
 
     const level = getAQILevel(aqi);
     const simLevel = simulated !== null ? getAQILevel(simulated) : null;
+
     return (
       <div className="bg-gray-900 border border-gray-700 rounded-xl p-3 shadow-2xl">
         <p className="text-gray-400 text-xs mb-1.5">{label}</p>
@@ -74,7 +76,7 @@ const CustomTooltip = ({ active, payload, label }: any) => {
 
 // GRAP Stage indicator — Graded Response Action Plan (India MoEFCC)
 function GRAPBadge({ aqi }: { aqi: number | undefined }) {
-  if (!aqi) return null;
+  if (aqi === null || aqi === undefined) return null;
   let stage: string;
   let color: string;
   let bg: string;
@@ -105,6 +107,7 @@ function GRAPBadge({ aqi }: { aqi: number | undefined }) {
     bg = "rgba(220,38,38,0.12)";
     actions = "+ Truck entry ban. Schools closed. Construction halted city-wide.";
   }
+
   return (
     <div
       style={{
@@ -124,6 +127,10 @@ function GRAPBadge({ aqi }: { aqi: number | undefined }) {
 }
 
 export function ForecastChart({ forecasts, currentAQI }: ForecastChartProps) {
+  const uid = useId().replace(/:/g, "");
+  const aqiGradId = `aqiGradient-${uid}`;
+  const bandGradId = `upperBandGradient-${uid}`;
+
   if (!forecasts || forecasts.length === 0) {
     return (
       <div className="flex items-center justify-center h-32 text-gray-500 text-sm">
@@ -187,11 +194,11 @@ export function ForecastChart({ forecasts, currentAQI }: ForecastChartProps) {
         <ResponsiveContainer width="100%" height={220}>
           <ComposedChart data={data} margin={{ top: 5, right: hasTemp ? 30 : 10, left: -20, bottom: 0 }}>
             <defs>
-              <linearGradient id="aqiGradient" x1="0" y1="0" x2="0" y2="1">
+              <linearGradient id={aqiGradId} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="5%" stopColor="#f97316" stopOpacity={0.4} />
                 <stop offset="95%" stopColor="#f97316" stopOpacity={0.0} />
               </linearGradient>
-              <linearGradient id="upperBandGradient" x1="0" y1="0" x2="0" y2="1">
+              <linearGradient id={bandGradId} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="5%" stopColor="#f97316" stopOpacity={0.18} />
                 <stop offset="95%" stopColor="#f97316" stopOpacity={0.04} />
               </linearGradient>
@@ -239,7 +246,7 @@ export function ForecastChart({ forecasts, currentAQI }: ForecastChartProps) {
               type="monotone"
               dataKey="upper"
               stroke="none"
-              fill="url(#upperBandGradient)"
+              fill={`url(#${bandGradId})`}
               fillOpacity={1}
               legendType="none"
               name="Upper σ"
@@ -250,8 +257,8 @@ export function ForecastChart({ forecasts, currentAQI }: ForecastChartProps) {
               type="monotone"
               dataKey="lower"
               stroke="none"
-              fill="#030712"
-              fillOpacity={1}
+              fill="transparent"
+              fillOpacity={0}
               legendType="none"
               name="Lower σ"
             />
@@ -262,11 +269,12 @@ export function ForecastChart({ forecasts, currentAQI }: ForecastChartProps) {
               dataKey="aqi"
               stroke="#f97316"
               strokeWidth={2.5}
-              fill="url(#aqiGradient)"
+              fill={`url(#${aqiGradId})`}
               dot={false}
               activeDot={{ r: 5, fill: "#f97316", strokeWidth: 2, stroke: "#fff" }}
-              name="AQI"
+              name="Predicted AQI"
             />
+            <Legend wrapperStyle={{ fontSize: "10px", paddingTop: "6px" }} />
 
             {/* Simulated AQI line */}
             {hasSimulated && (
@@ -294,6 +302,10 @@ export function ForecastChart({ forecasts, currentAQI }: ForecastChartProps) {
                 strokeDasharray="4 2"
                 name="Temp °C"
               />
+            )}
+
+            {data.length > 12 && (
+              <Brush dataKey="time" height={18} stroke="#f97316" fill="#0f172a" travellerWidth={8} />
             )}
           </ComposedChart>
         </ResponsiveContainer>

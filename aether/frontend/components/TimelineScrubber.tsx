@@ -68,7 +68,7 @@ export function TimelineScrubber({
     <div className="absolute bottom-4 left-4 right-4 z-[450] pointer-events-auto">
       <div className="bg-[#080d16]/90 backdrop-blur-md border border-white/10 rounded-xl p-3 shadow-2xl flex flex-col gap-2 max-w-4xl mx-auto transition-all">
         {/* Top Control Bar */}
-        <div className="flex items-center justify-between text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setIsPlaying(!isPlaying)}
@@ -125,10 +125,10 @@ export function TimelineScrubber({
               {getOffsetLabel()}
             </span>
 
-            <div className="flex items-center gap-1.5 text-gray-300 font-mono text-xs">
+            <div className="flex items-center gap-1.5 text-gray-300 font-mono text-xs" suppressHydrationWarning>
               <Clock className="w-3.5 h-3.5 text-orange-400" />
-              <span className="text-white font-semibold">{formattedTime}</span>
-              <span className="text-gray-500">• {formattedDate}</span>
+              <span className="text-white font-semibold" suppressHydrationWarning>{formattedTime}</span>
+              <span className="text-gray-500" suppressHydrationWarning>• {formattedDate}</span>
             </div>
           </div>
         </div>

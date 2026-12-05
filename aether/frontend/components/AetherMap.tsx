@@ -6,9 +6,9 @@
  */
 
 import { useEffect, useState, useCallback } from "react";
-import { MapContainer, TileLayer, CircleMarker, Popup, useMap, Polyline } from "react-leaflet";
+import { MapContainer, TileLayer, CircleMarker, Popup, Tooltip, useMap, Polyline, ZoomControl } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
-import { LiveAQIPoint, HeatmapPoint, WardDetail } from "@/lib/api";
+import { api, FirmsHotspot, LiveAQIPoint, HeatmapPoint, WardDetail } from "@/lib/api";
 import { getAQIColor } from "@/lib/aqi-colors";
 import { WindOverlay } from "./WindOverlay";
 import { PlumeOverlay } from "./PlumeOverlay";
@@ -43,97 +43,7 @@ const CITY_CENTERS: Record<string, [number, number]> = {
   Mumbai: [19.0760, 72.8777],
 };
 
-const NASA_FIRMS_HOTSPOTS: Record<
-  string,
-  Array<{
-    id: string;
-    lat: number;
-    lon: number;
-    brightnessK: number;
-    frpMw: number;
-    location: string;
-    confidence: number;
-  }>
-> = {
-  Kolkata: [
-    {
-      id: "firms-kol-1",
-      lat: 22.682,
-      lon: 88.315,
-      brightnessK: 338.4,
-      frpMw: 18.2,
-      location: "Dankuni Industrial & Brick Kiln Cluster",
-      confidence: 94,
-    },
-    {
-      id: "firms-kol-2",
-      lat: 22.441,
-      lon: 88.298,
-      brightnessK: 326.1,
-      frpMw: 12.5,
-      location: "Budge Budge Thermal & Port Belt",
-      confidence: 88,
-    },
-    {
-      id: "firms-kol-3",
-      lat: 22.568,
-      lon: 88.452,
-      brightnessK: 341.2,
-      frpMw: 22.1,
-      location: "Dhapa Waste Processing Perimeter",
-      confidence: 96,
-    },
-  ],
-  Delhi: [
-    {
-      id: "firms-del-1",
-      lat: 28.785,
-      lon: 77.102,
-      brightnessK: 362.5,
-      frpMw: 38.6,
-      location: "Bawana Industrial Zone / Waste Incineration",
-      confidence: 98,
-    },
-    {
-      id: "firms-del-2",
-      lat: 28.528,
-      lon: 77.294,
-      brightnessK: 345.0,
-      frpMw: 26.4,
-      location: "Okhla Waste-to-Energy Plant",
-      confidence: 95,
-    },
-    {
-      id: "firms-del-3",
-      lat: 28.845,
-      lon: 77.012,
-      brightnessK: 374.8,
-      frpMw: 44.0,
-      location: "Sonipat Border Agricultural Stubble Burn",
-      confidence: 99,
-    },
-  ],
-  Mumbai: [
-    {
-      id: "firms-mum-1",
-      lat: 19.062,
-      lon: 72.928,
-      brightnessK: 332.6,
-      frpMw: 16.8,
-      location: "Deonar Landfill / Chembur Industrial Flare",
-      confidence: 92,
-    },
-    {
-      id: "firms-mum-2",
-      lat: 19.008,
-      lon: 72.845,
-      brightnessK: 318.4,
-      frpMw: 10.2,
-      location: "Mahalaxmi / Lower Parel Smelt Foundry",
-      confidence: 84,
-    },
-  ],
-};
+// NASA FIRMS / EONET hotspots are now fetched dynamically from /api/aqi/firms-hotspots
 
 function FlyToCity({ city }: { city: string }) {
   const map = useMap();
@@ -147,13 +57,21 @@ function FlyToCity({ city }: { city: string }) {
 function ResizeMap() {
   const map = useMap();
   useEffect(() => {
-    const handleResize = () => {
-      map.invalidateSize();
+    const safeInvalidate = () => {
+      const el = map.getContainer();
+      if (el && el.clientWidth > 0 && el.clientHeight > 0) {
+        map.invalidateSize();
+      }
     };
-    window.addEventListener("resize", handleResize);
-    // Initial trigger
-    map.invalidateSize();
-    return () => window.removeEventListener("resize", handleResize);
+    window.addEventListener("resize", safeInvalidate);
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(safeInvalidate) : null;
+    const container = map.getContainer();
+    if (observer && container) observer.observe(container);
+    safeInvalidate();
+    return () => {
+      window.removeEventListener("resize", safeInvalidate);
+      observer?.disconnect();
+    };
   }, [map]);
   return null;
 }
@@ -178,6 +96,25 @@ export function AetherMap({
   showHotspots = false,
 }: AetherMapProps) {
   const center = CITY_CENTERS[city] || CITY_CENTERS.Kolkata;
+  const [hotspots, setHotspots] = useState<FirmsHotspot[]>([]);
+  const [hotspotSource, setHotspotSource] = useState<string>("");
+
+  useEffect(() => {
+    if (!showHotspots) {
+      setHotspots([]);
+      return;
+    }
+    let active = true;
+    api.getFirmsHotspots(city)
+      .then((res) => {
+        if (active) {
+          setHotspots(res.hotspots || []);
+          setHotspotSource(res.source || "");
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [city, showHotspots]);
 
   const cartoApiKey = process.env.NEXT_PUBLIC_CARTO_API_KEY;
   const tileUrl = cartoApiKey
@@ -188,6 +125,7 @@ export function AetherMap({
     : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
   return (
+    <div className="relative h-full w-full">
     <MapContainer
       center={center}
       zoom={12}
@@ -195,7 +133,8 @@ export function AetherMap({
       className="rounded-none"
       zoomControl={false}
     >
-      {/* Dark Basemap Tiles: uses CARTO if NEXT_PUBLIC_CARTO_API_KEY set, else dark-filtered OSM without watermark */}
+      <ZoomControl position="topright" />
+      {/* Dark Basemap Tiles: uses CARTO if NEXT_PUBLIC_CARTO_API_KEY set, else dark-filtered OSM without API key */}
       <TileLayer
         url={tileUrl}
         attribution={tileAttribution}
@@ -207,49 +146,41 @@ export function AetherMap({
       <ResizeMap />
 
       {/* Ward Choropleth Layer */}
-      {heatmapData.map((ward) => (
+      {heatmapData
+        .filter((w) => Number.isFinite(w.lat) && Number.isFinite(w.lon))
+        .map((ward) => (
         <CircleMarker
           key={`ward-${ward.ward_id}`}
           center={[ward.lat, ward.lon]}
           radius={16}
           pathOptions={{
             fillColor: getAQIColor(ward.aqi),
-            fillOpacity: 0.35,
-            color: getAQIColor(ward.aqi),
-            weight: 1,
-            opacity: 0.6,
+            fillOpacity: ward.ward_id === selectedWardId ? 0.55 : 0.35,
+            color: ward.ward_id === selectedWardId ? "#ffffff" : getAQIColor(ward.aqi),
+            weight: ward.ward_id === selectedWardId ? 3 : 1,
+            opacity: ward.ward_id === selectedWardId ? 1 : 0.6,
           }}
           eventHandlers={{
             click: () => onWardClick?.(ward.ward_id),
           }}
         >
-          <Popup className="aether-popup">
-            <div className="text-gray-100 bg-gray-900 p-3 rounded-lg min-w-[200px]">
-              <h3 className="font-bold text-sm mb-1">{ward.ward_name}</h3>
-              <div className="flex items-center gap-2">
-                <span
-                  className="text-2xl font-black"
-                  style={{ color: getAQIColor(ward.aqi) }}
-                >
-                  {Math.round(ward.aqi)}
-                </span>
-                <span className="text-xs text-gray-400">{ward.category}</span>
-              </div>
-              <button
-                onClick={() => onWardClick?.(ward.ward_id)}
-                className="mt-2 text-xs text-blue-400 underline hover:text-blue-300"
-              >
-                View full analysis →
-              </button>
+          <Tooltip direction="top" offset={[0, -8]} opacity={0.95}>
+            <div className="text-xs font-medium">
+              <span className="font-bold">{ward.ward_name}</span> ·{" "}
+              <span style={{ color: getAQIColor(ward.aqi) }} className="font-mono font-bold">
+                AQI {Math.round(ward.aqi)}
+              </span>
             </div>
-          </Popup>
+          </Tooltip>
         </CircleMarker>
       ))}
 
       {/* Station Markers */}
-      {liveData.map((station) => (
+      {liveData
+        .filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lon))
+        .map((station, idx) => (
         <CircleMarker
-          key={`station-${station.station_id}`}
+          key={`station-${station.station_id}-${idx}`}
           center={[station.lat, station.lon]}
           radius={8}
           pathOptions={{
@@ -276,7 +207,7 @@ export function AetherMap({
                   className="font-bold text-right"
                   style={{ color: getAQIColor(station.aqi) }}
                 >
-                  {station.aqi ? Math.round(station.aqi) : "—"} · {station.category || "Unknown"}
+                  {station.aqi !== null && station.aqi !== undefined ? Math.round(station.aqi) : "—"} · {station.category || "Unknown"}
                 </div>
 
                 {station.pm25 != null && (
@@ -413,7 +344,7 @@ export function AetherMap({
 
               <div className="space-y-1">
                 <p className="font-bold text-xs text-gray-200">
-                  {report.report_type.replace("_", " ").toUpperCase()}
+                  {report.report_type.replaceAll("_", " ").toUpperCase()}
                 </p>
                 <p className="text-[11px] text-gray-400 leading-normal">
                   {report.description}
@@ -461,7 +392,7 @@ export function AetherMap({
 
       {/* NASA FIRMS Active Thermal Anomaly / Hotspot Detection */}
       {showHotspots &&
-        (NASA_FIRMS_HOTSPOTS[city] || NASA_FIRMS_HOTSPOTS.Kolkata).map((hotspot) => (
+        hotspots.map((hotspot) => (
           <CircleMarker
             key={hotspot.id}
             center={[hotspot.lat, hotspot.lon]}
@@ -477,7 +408,7 @@ export function AetherMap({
               <div className="text-gray-100 bg-gray-950 p-2.5 rounded-lg text-xs space-y-1.5 min-w-[210px]">
                 <div className="flex items-center justify-between border-b border-red-500/30 pb-1">
                   <span className="font-bold text-red-400 flex items-center gap-1">
-                    🔥 NASA FIRMS Hotspot
+                    🔥 {hotspotSource === "nasa_firms_live" ? "NASA FIRMS Live" : hotspotSource === "nasa_eonet_live" ? "NASA EONET Live" : "Thermal Anomaly"}
                   </span>
                   <span className="px-1.5 py-0.5 rounded text-[10px] bg-red-500/20 text-red-300 font-mono">
                     {hotspot.confidence}% Conf
@@ -493,13 +424,14 @@ export function AetherMap({
                   </div>
                 </div>
                 <p className="text-[10px] text-gray-500 italic pt-1 border-t border-white/5">
-                  VIIRS/MODIS 375m high-temperature emission detection
+                  {hotspot.type || "VIIRS/MODIS 375m high-temperature emission detection"}
                 </p>
               </div>
             </Popup>
           </CircleMarker>
         ))}
     </MapContainer>
+    </div>
   );
 
 }

@@ -23,10 +23,42 @@ def health_check(db: Session = Depends(get_db)):
 
     return HealthResponse(
         status="ok",
-        version="1.0.0",
+        version="2.0.0",
         city=settings.default_city,
         db_connected=db_ok,
     )
+
+
+@router.get("/health/ready")
+def readiness_check(db: Session = Depends(get_db)):
+    """Production readiness probe checking DB connectivity, scheduler, and LLM config."""
+    from fastapi.responses import JSONResponse
+    from sqlalchemy import text
+
+    try:
+        db.execute(text("SELECT 1"))
+        db_ok = True
+    except Exception:
+        db_ok = False
+
+    try:
+        from app.scheduler import scheduler
+
+        scheduler_running = bool(getattr(scheduler, "running", False))
+    except Exception:
+        scheduler_running = False
+
+    payload = {
+        "status": "ready" if db_ok else "degraded",
+        "db_connected": db_ok,
+        "db_dialect": "postgresql" if "postgresql" in settings.database_url else "sqlite",
+        "scheduler_running": scheduler_running,
+        "llm_configured": bool(settings.openai_api_key),
+        "sentry_enabled": bool(settings.sentry_dsn),
+    }
+    if not db_ok:
+        return JSONResponse(status_code=503, content=payload)
+    return payload
 
 
 @router.get("/health/data-sources")

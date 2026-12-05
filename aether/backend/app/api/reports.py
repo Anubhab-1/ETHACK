@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+import os
+from datetime import datetime, timezone
 from typing import List
+from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -18,6 +20,41 @@ from app.schemas import (
 )
 
 router = APIRouter()
+
+_ALLOWED_IMAGE_TYPES = {
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+}
+_MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+
+
+@router.post("/reports/upload-photo")
+async def upload_report_photo(file: UploadFile = File(...)):
+    """Upload a citizen incident photo (JPEG/PNG/WebP, max 5 MB) and return its served URL."""
+    ext = _ALLOWED_IMAGE_TYPES.get((file.content_type or "").lower())
+    if not ext:
+        raise HTTPException(
+            status_code=400,
+            detail="Unsupported image format. Please upload JPEG, PNG, or WebP.",
+        )
+
+    contents = await file.read(_MAX_UPLOAD_BYTES + 1)
+    if len(contents) > _MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="Image exceeds the 5 MB upload limit.",
+        )
+
+    from app.services.storage import store_report_image
+
+    photo_url = store_report_image(
+        contents=contents,
+        ext=ext,
+        content_type=file.content_type or "image/jpeg",
+    )
+    return {"photo_url": photo_url, "size_bytes": len(contents)}
 
 
 @router.get("/reports", response_model=List[CitizenReportOut])
@@ -65,15 +102,15 @@ def create_report(report_in: CitizenReportIn, db: Session = Depends(get_db)):
         status="pending",
         upvote_count=0,
         photo_url=report_in.photo_url,
-        created_at=datetime.utcnow(),
+        created_at=datetime.now(timezone.utc),
     )
 
     db.add(new_report)
     db.commit()
     db.refresh(new_report)
 
-    # Escalation Logic: If severity is high, auto-trigger a municipal action
-    if report_in.severity.lower() == "high":
+    # Escalation Logic: If severity is high or critical, auto-trigger a municipal action
+    if report_in.severity.lower() in ("high", "critical"):
         # Check if an open enforcement action already exists for this ward and type
         existing = (
             db.query(EnforcementAction)

@@ -1,6 +1,6 @@
 # 🌫️ AETHER — Urban Air Quality Intelligence Platform
 
-> **ET AI Hackathon 2026 · Problem Statement 5**
+> **College Major Project · Urban Air Quality Intelligence Platform**
 > *"AI-Powered Urban Air Quality Intelligence for Smart City Intervention"*
 > From measurement to intervention — intelligence that cleans the air.
 

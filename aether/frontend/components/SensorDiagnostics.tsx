@@ -33,15 +33,18 @@ export function SensorDiagnostics({ city }: SensorDiagnosticsProps) {
 
   const [recalibratingId, setRecalibratingId] = useState<number | null>(null);
   const [dispatchedId, setDispatchedId] = useState<number | null>(null);
+  const [diagError, setDiagError] = useState<string | null>(null);
 
   const loadDiagnostics = useCallback(async () => {
     setLoading(true);
+    setDiagError(null);
     try {
       const res = await api.diagnostics(city);
       setReliabilityScore(res.score);
       setAlerts(res.alerts);
     } catch (e) {
       console.error("Failed to load diagnostics:", e);
+      setDiagError("Could not load sensor diagnostics.");
     } finally {
       setLoading(false);
     }
@@ -53,13 +56,13 @@ export function SensorDiagnostics({ city }: SensorDiagnosticsProps) {
 
   const handleRecalibrate = async (stationId: number) => {
     setRecalibratingId(stationId);
+    setDiagError(null);
     try {
       await api.recalibrateStation(stationId);
-      // Wait briefly for smooth visual feedback
-      await new Promise((resolve) => setTimeout(resolve, 800));
       await loadDiagnostics();
     } catch (e) {
       console.error("Recalibration failed:", e);
+      setDiagError("Failed to trigger station recalibration.");
     } finally {
       setRecalibratingId(null);
     }
@@ -67,12 +70,13 @@ export function SensorDiagnostics({ city }: SensorDiagnosticsProps) {
 
   const handleDispatch = async (stationId: number) => {
     setDispatchedId(stationId);
+    setDiagError(null);
     try {
       await api.dispatchTechCrew(stationId);
-      await new Promise((resolve) => setTimeout(resolve, 800));
       await loadDiagnostics();
     } catch (e) {
       console.error("Tech crew dispatch failed:", e);
+      setDiagError("Failed to dispatch maintenance crew.");
     } finally {
       setDispatchedId(null);
     }
@@ -132,6 +136,12 @@ export function SensorDiagnostics({ city }: SensorDiagnosticsProps) {
 
   return (
     <div className="glass-card p-5 border border-white/5 space-y-4.5 shadow-2xl relative overflow-hidden backdrop-blur-md">
+      {diagError && (
+        <div className="p-2.5 rounded-lg bg-rose-950/30 border border-rose-500/40 text-rose-300 text-xs flex items-center justify-between">
+          <span>⚠️ {diagError}</span>
+          <button onClick={() => setDiagError(null)} className="text-rose-400 hover:text-white px-1.5">✕</button>
+        </div>
+      )}
       {/* Diagnostics Header */}
       <div className="flex items-center justify-between border-b border-white/5 pb-3">
         <div className="space-y-0.5">

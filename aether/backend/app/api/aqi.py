@@ -252,3 +252,45 @@ def get_satellite_grid(city: str = Query("Kolkata"), db: Session = Depends(get_d
 
 # Module-level satellite data cache {city: {ts: float, data: dict}}
 _SATELLITE_CACHE: dict = {}
+
+
+@router.get("/aqi/timeline")
+def get_aqi_timeline(
+    city: str = Query("Kolkata"),
+    offset_hours: int = Query(0, ge=-24, le=72),
+    db: Session = Depends(get_db),
+):
+    """Get ward-level AQI snapshot at a historical (-24h..-1h) or forecast (+1h..+72h) offset."""
+    from app.services.realtime_feeds import fetch_city_timeline
+
+    return fetch_city_timeline(city=city, offset_hours=offset_hours, db=db)
+
+
+@router.get("/aqi/firms-hotspots")
+def get_firms_hotspots(city: str = Query("Kolkata")):
+    """Get active thermal anomalies / fire hotspots for a city from NASA FIRMS / EONET."""
+    from app.services.realtime_feeds import fetch_firms_hotspots
+
+    return fetch_firms_hotspots(city=city)
+
+
+@router.get("/aqi/clean-route")
+def get_clean_air_route(
+    city: str = Query("Kolkata"),
+    origin_lat: float = Query(...),
+    origin_lon: float = Query(...),
+    dest_lat: float = Query(...),
+    dest_lon: float = Query(...),
+    db: Session = Depends(get_db),
+):
+    """Compute OSRM driving route alternatives scored against live ward AQI."""
+    from app.services.realtime_feeds import compute_clean_air_route
+
+    return compute_clean_air_route(
+        city=city,
+        origin_lat=origin_lat,
+        origin_lon=origin_lon,
+        dest_lat=dest_lat,
+        dest_lon=dest_lon,
+        db=db,
+    )

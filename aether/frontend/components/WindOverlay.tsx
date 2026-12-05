@@ -143,8 +143,7 @@ export function WindOverlay({ windSpeed, windDir }: WindOverlayProps) {
       if (!canvas) return;
       width = canvas.width = mapContainer.clientWidth;
       height = canvas.height = mapContainer.clientHeight;
-      ctx.fillStyle = "rgba(3, 7, 18, 1)";
-      ctx.fillRect(0, 0, width, height);
+      ctx.clearRect(0, 0, width, height);
     };
 
     map.on("move", handleResizeAndMove);

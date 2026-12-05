@@ -10,6 +10,7 @@ from datetime import datetime
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.api.auth import require_role
 from app.database import get_db
 from app.models import Ward
 from app.services.agent_committee import run_agent_committee
@@ -55,7 +56,10 @@ def log_deliberation_to_db(result: dict):
 
 @router.post("/deliberate/{ward_id}")
 async def run_advanced_deliberation(
-    ward_id: str, background_tasks: BackgroundTasks, db: Session = Depends(get_db)
+    ward_id: str,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    _user=Depends(require_role("commissioner")),
 ):
     """
     Run full multi-agent committee with constitutional deliberation.

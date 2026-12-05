@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { API_BASE } from '@/lib/api';
 import { ResponsiveContainer, ComposedChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ReferenceLine, Area } from 'recharts';
 
 interface CausalImpactData {
@@ -39,7 +40,7 @@ export default function CausalImpactPanel({ wardId }: { wardId: string | number 
     setError(null);
     
     // Call the advanced causal impact analysis endpoint
-    fetch(`http://localhost:8000/api/causal-impact/analyze/${wardId}`)
+    fetch(`${API_BASE}/api/causal-impact/analyze/${wardId}`)
       .then((res) => {
         if (!res.ok) throw new Error('Causal analysis failed to load');
         return res.json();
@@ -185,8 +186,8 @@ export default function CausalImpactPanel({ wardId }: { wardId: string | number 
       </div>
 
       {/* Recharts chart */}
-      <div className="h-64 mb-4">
-        <ResponsiveContainer width="100%" height="100%">
+      <div className="h-64 w-full min-w-0 mb-4">
+        <ResponsiveContainer width="100%" height={256}>
           <ComposedChart data={timeSeries} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
             <defs>
               <linearGradient id="actualGrad" x1="0" y1="0" x2="0" y2="1">

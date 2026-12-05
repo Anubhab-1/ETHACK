@@ -220,25 +220,43 @@ const OFFLINE_PROBE_INTERVAL = 25000; // 25s probe interval
 
 // ── Generic fetch helper ──────────────────────────────────────────────────────
 
-async function apiFetch<T>(path: string, options?: RequestInit, timeoutMs = 3500): Promise<T> {
+let _usingMockData = false;
+
+export function isUsingMockData(): boolean {
+  return _usingMockData;
+}
+
+function setMockMode(val: boolean) {
+  if (_usingMockData !== val) {
+    _usingMockData = val;
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("aether:data-mode", { detail: { isMock: val } }));
+    }
+  }
+}
+
+async function apiFetch<T>(path: string, options?: RequestInit, timeoutMs = 12000): Promise<T> {
   const isOfflineWindow = isBackendOffline && (Date.now() - lastOfflineCheck < OFFLINE_PROBE_INTERVAL);
 
   // If we already know the backend is unreachable/cold, immediately return mock without waiting
   if (isOfflineWindow) {
     const immediateMock = getMockFallbackData<T>(path, options);
     if (immediateMock !== undefined) {
+      setMockMode(true);
       return immediateMock;
     }
   }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const token = typeof window !== "undefined" ? localStorage.getItem("aether_auth_token") : null;
   try {
     const res = await fetch(`${API_BASE}${path}`, {
       ...options,
       signal: controller.signal,
       headers: {
         "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...options?.headers,
       },
     });
@@ -247,13 +265,19 @@ async function apiFetch<T>(path: string, options?: RequestInit, timeoutMs = 3500
     }
     // Remote backend responded successfully!
     isBackendOffline = false;
+    setMockMode(false);
     return (await res.json()) as T;
   } catch (err) {
-    isBackendOffline = true;
-    lastOfflineCheck = Date.now();
+    // Only mark backend globally offline on actual network connectivity failures (TypeError),
+    // not on single-endpoint timeouts (AbortError) or HTTP 4xx/5xx responses.
+    if (err instanceof TypeError) {
+      isBackendOffline = true;
+      lastOfflineCheck = Date.now();
+    }
     console.warn(`[AETHER API] Call to ${path} failed or backend is sleeping. Using dynamic fallback mock:`, err);
     const fallback = getMockFallbackData<T>(path, options);
     if (fallback !== undefined) {
+      setMockMode(true);
       return fallback;
     }
     throw err;
@@ -839,7 +863,7 @@ export const api = {
       const base = await apiFetch<ForecastResponse>(`/api/forecast?lat=${lat}&lon=${lon}&city=${encodeURIComponent(city)}&hours=1`);
       const wardId = base.ward_id;
       try {
-        const adv = await apiFetch<any>(`/api/forecast-advanced/${wardId}?hours=${hours}`);
+        const adv = await apiFetch<any>(`/api/forecast-advanced/${wardId}?hours=${hours}`, undefined, 15000);
         // Map advanced predictions to ForecastResponse format
         const mapped: ForecastResponse & { rmse_24h?: number; rmse_72h?: number; graph_nodes?: number; graph_edges?: number } = {
           ward_id: base.ward_id,
@@ -936,14 +960,18 @@ export const api = {
   recomputeEnforcement: (city = "Kolkata") =>
     apiFetch(`/api/enforcement/recompute?city=${encodeURIComponent(city)}`, {
       method: "POST",
-      headers: { "X-Admin-Key": "supersecretkey" },
     }),
 
   advisory: (question: string, language: string, lat?: number, lon?: number, sessionId?: string) =>
     apiFetch<AdvisoryResponse>("/api/advisory/ask", {
       method: "POST",
       body: JSON.stringify({ question, language, lat, lon, session_id: sessionId }),
-    }),
+    }, 15000),
+
+  advisoryHistory: (sessionId: string) =>
+    apiFetch<Array<{ id: number; session_id: string; question: string; answer: string; language: string }>>(
+      `/api/advisory/history?session_id=${encodeURIComponent(sessionId)}`
+    ),
 
   currentWeather: (city = "Kolkata") =>
     apiFetch<{ city: string; temp_c: number; humidity_pct: number; wind_speed: number; wind_dir: number }>(
@@ -989,6 +1017,36 @@ export const api = {
       }),
     }),
 
+  forecastMetrics: (city = "Kolkata") =>
+    apiFetch<{
+      city: string;
+      horizons: {
+        horizon: string;
+        xgboost_rmse: number;
+        xgboost_mae: number;
+        persistence_rmse: number;
+        improvement_pct: number;
+        num_trees: number;
+        best_iteration: number;
+        n_features: number;
+        status: string;
+      }[];
+    }>(`/api/forecast/metrics?city=${encodeURIComponent(city)}`),
+
+  forecastBacktest: (city = "Kolkata", hours = 24) =>
+    apiFetch<{
+      city: string;
+      hours: number;
+      rmse: number;
+      mae: number;
+      points: {
+        label: string;
+        actual_aqi: number;
+        predicted_aqi: number;
+        abs_error: number;
+      }[];
+    }>(`/api/forecast/backtest?city=${encodeURIComponent(city)}&hours=${hours}`),
+
   simulationCalibrate: (city = "Kolkata") =>
     apiFetch<{
       r_squared: number;
@@ -1011,7 +1069,6 @@ export const api = {
       updated: boolean;
     }>(`/api/enforcement/${actionId}/broadcast`, {
       method: "POST",
-      headers: { "X-Admin-Key": "supersecretkey" },
     }),
 
   confirmAlertReceipt: (actionId: number) =>
@@ -1022,8 +1079,12 @@ export const api = {
       ratio: number;
     }>(`/api/enforcement/${actionId}/alert/confirm`, {
       method: "POST",
-      headers: { "X-Admin-Key": "supersecretkey" },
     }),
+
+  listNotifications: (city = "Kolkata") =>
+    apiFetch<NotificationAuditItem[]>(
+      `/api/enforcement/notifications?city=${encodeURIComponent(city)}`
+    ),
 
   diagnostics: (city = "Kolkata") =>
     apiFetch<{
@@ -1095,7 +1156,7 @@ export const api = {
     apiFetch<AdvisoryResponse>("/api/advisory/ask", {
       method: "POST",
       body: JSON.stringify({ question, language, lat, lon }),
-    }),
+    }, 15000),
 
   // ── New v2 National Upgrade endpoints ─────────────────────────────────────
 
@@ -1212,4 +1273,158 @@ export const api = {
       real_data?: boolean;
       fetched_at?: string;
     }>(`/api/aqi/satellite?city=${encodeURIComponent(city)}`),
+
+  /** Authenticate user and persist JWT token */
+  login: async (email: string, password: string) => {
+    const res = await fetch(`${API_BASE}/api/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Invalid credentials");
+    }
+    const data = (await res.json()) as {
+      access_token: string;
+      token_type: string;
+      role: string;
+      name: string;
+      expires_in: number;
+    };
+    if (typeof window !== "undefined") {
+      localStorage.setItem("aether_auth_token", data.access_token);
+      localStorage.setItem("aether_auth_user", JSON.stringify({ email, role: data.role, name: data.name }));
+      window.dispatchEvent(new Event("aether:auth-changed"));
+    }
+    return data;
+  },
+
+  register: async (name: string, email: string, password: string) => {
+    const res = await fetch(`${API_BASE}/api/auth/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, email, password }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || "Registration failed");
+    }
+    const data = (await res.json()) as {
+      access_token: string;
+      token_type: string;
+      role: string;
+      name: string;
+      expires_in: number;
+    };
+    if (typeof window !== "undefined") {
+      localStorage.setItem("aether_auth_token", data.access_token);
+      localStorage.setItem("aether_auth_user", JSON.stringify({ email, role: data.role, name: data.name }));
+      window.dispatchEvent(new Event("aether:auth-changed"));
+    }
+    return data;
+  },
+
+  getTimeline: (city = "Kolkata", offsetHours = 0) =>
+    apiFetch<TimelineResponse>(
+      `/api/aqi/timeline?city=${encodeURIComponent(city)}&offset_hours=${offsetHours}`
+    ),
+
+  getFirmsHotspots: (city = "Kolkata") =>
+    apiFetch<FirmsHotspotsResponse>(
+      `/api/aqi/firms-hotspots?city=${encodeURIComponent(city)}`
+    ),
+
+  getCleanRoute: (
+    city: string,
+    originLat: number,
+    originLon: number,
+    destLat: number,
+    destLon: number
+  ) =>
+    apiFetch<CleanRouteResponse>(
+      `/api/aqi/clean-route?city=${encodeURIComponent(city)}&origin_lat=${originLat}&origin_lon=${originLon}&dest_lat=${destLat}&dest_lon=${destLon}`
+    ),
 };
+
+export interface TimelineResponse {
+  city: string;
+  offset_hours: number;
+  source: string;
+  target_time: string;
+  wards: HeatmapPoint[];
+}
+
+export interface FirmsHotspot {
+  id: string;
+  lat: number;
+  lon: number;
+  brightnessK: number;
+  frpMw: number;
+  confidence: number;
+  location: string;
+  type: string;
+  detected_at?: string;
+}
+
+export interface FirmsHotspotsResponse {
+  city: string;
+  source: string;
+  count: number;
+  hotspots: FirmsHotspot[];
+}
+
+export interface CleanRouteLeg {
+  durationMins: number;
+  distanceKm: number;
+  avgAqi: number;
+  inhaledDoseUg: number;
+  via: string;
+  waypoints: Array<[number, number]>;
+}
+
+export interface CleanRouteResponse {
+  city: string;
+  source: string;
+  fastest_route: CleanRouteLeg | null;
+  clean_route: CleanRouteLeg | null;
+}
+
+export interface NotificationAuditItem {
+  id: number;
+  action_id: number | null;
+  ward_id: number;
+  ward_name: string;
+  channel: string;
+  recipient_count: number;
+  confirmed_count: number;
+  delivery_status: string;
+  message_preview: string;
+  provider_ref: string | null;
+  sent_at: string | null;
+}
+
+export interface AuthUser {
+  email: string;
+  role: string;
+  name: string;
+}
+
+export function getStoredUser(): AuthUser | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem("aether_auth_user");
+    const token = localStorage.getItem("aether_auth_token");
+    if (!raw || !token) return null;
+    return JSON.parse(raw) as AuthUser;
+  } catch {
+    return null;
+  }
+}
+
+export function logoutUser() {
+  if (typeof window === "undefined") return;
+  localStorage.removeItem("aether_auth_token");
+  localStorage.removeItem("aether_auth_user");
+  window.dispatchEvent(new Event("aether:auth-changed"));
+}

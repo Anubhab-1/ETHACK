@@ -8,6 +8,7 @@
 import { useEffect, useState } from "react";
 import { Polyline, CircleMarker, Popup } from "react-leaflet";
 import { getAQIColor } from "@/lib/aqi-colors";
+import { api } from "@/lib/api";
 
 interface ReceptorPoint {
   name: string;
@@ -65,9 +66,9 @@ export function MitigationRouting({
     // Add hospitals first
     const activeHospitals = Math.min(hospitalCount, 3) || 1; // ensure at least 1 for visual routing demo
     for (let i = 0; i < activeHospitals; i++) {
-      // Offset along downwind centerline with slight lateral dispersion
+      // Offset along downwind centerline with deterministic lateral dispersion
       const distance = (i + 1) * 3.5 * spreadMultiplier;
-      const lateralJitter = (Math.random() - 0.5) * 1.5 * spreadMultiplier;
+      const lateralJitter = Math.sin(i * 1.9 + 0.5) * 0.75 * spreadMultiplier;
       const latOffset = Math.sin(thetaRad) * distance + Math.cos(thetaRad) * lateralJitter;
       const lonOffset = Math.cos(thetaRad) * distance - Math.sin(thetaRad) * lateralJitter;
 
@@ -83,7 +84,7 @@ export function MitigationRouting({
     const activeSchools = Math.min(schoolCount, 3) || 2; // ensure at least 2 for routing demo
     for (let i = 0; i < activeSchools; i++) {
       const distance = (i + 1) * 5.0 * spreadMultiplier;
-      const lateralJitter = (Math.random() - 0.5) * 2.5 * spreadMultiplier;
+      const lateralJitter = Math.cos(i * 2.1 + 0.3) * 1.2 * spreadMultiplier;
       const latOffset = Math.sin(thetaRad) * distance + Math.cos(thetaRad) * lateralJitter;
       const lonOffset = Math.cos(thetaRad) * distance - Math.sin(thetaRad) * lateralJitter;
 
@@ -97,23 +98,26 @@ export function MitigationRouting({
 
     setReceptors(generatedReceptors);
 
-    // 2. Build the routing path
-    // Path: Depot -> Target Ward Centroid -> Receptors in order of distance from ward
-    const path: [number, number][] = [depotCoords, [wardLat, wardLon]];
-    
-    // Sort receptors by distance from ward
     const sortedReceptors = [...generatedReceptors].sort((a, b) => {
       const distA = Math.sqrt((a.lat - wardLat) ** 2 + (a.lon - wardLon) ** 2);
       const distB = Math.sqrt((b.lat - wardLat) ** 2 + (b.lon - wardLon) ** 2);
       return distA - distB;
     });
+    const receptorStops: [number, number][] = sortedReceptors.map((r) => [r.lat, r.lon]);
 
-    sortedReceptors.forEach((r) => {
-      path.push([r.lat, r.lon]);
-    });
+    let active = true;
+    api.getCleanRoute(city, depotCoords[0], depotCoords[1], wardLat, wardLon)
+      .then((res) => {
+        if (!active) return;
+        const roadLeg = res.clean_route?.waypoints?.length ? res.clean_route.waypoints : [depotCoords, [wardLat, wardLon] as [number, number]];
+        setRouteCoords([...roadLeg, ...receptorStops]);
+      })
+      .catch(() => {
+        if (active) setRouteCoords([depotCoords, [wardLat, wardLon], ...receptorStops]);
+      });
 
-    setRouteCoords(path);
-  }, [wardLat, wardLon, wardName, schoolCount, hospitalCount, windDir, windSpeed, depotCoords]);
+    return () => { active = false; };
+  }, [city, wardLat, wardLon, wardName, schoolCount, hospitalCount, windDir, windSpeed, depotCoords]);
 
   // 3. Animated vehicle tracking along the route coords
   const [vehiclePos, setVehiclePos] = useState<[number, number] | null>(null);
@@ -153,8 +157,8 @@ export function MitigationRouting({
             // Update telemetry dynamically based on destination node type
             setTelemetry((prevTel) => {
               const isLast = nextSeg === 0;
-              const nextSpeed = isLast ? 0 : 35 + Math.round(Math.random() * 20);
-              let nextWater = prevTel.waterLevel - (10 + Math.round(Math.random() * 5));
+              const nextSpeed = isLast ? 0 : 42;
+              let nextWater = prevTel.waterLevel - 10;
               if (nextWater <= 10) nextWater = 100; // Refill at depot
               let nextMasks = prevTel.masksDelivered;
               let nextStatus = "En route";
@@ -174,7 +178,7 @@ export function MitigationRouting({
                   nextStatus = receptor.type === "hospital" 
                     ? "Providing emergency filtration kits"
                     : "Delivering safety masks to school admins";
-                  nextMasks += 50 + Math.round(Math.random() * 50);
+                  nextMasks += 75;
                 }
               }
 

@@ -175,7 +175,7 @@ def get_forecast_feature_attribution(
     latest_weather = (
         db.query(Weather)
         .filter(Weather.city == ward.city)
-        .order_by(Weather.measured_at.desc())
+        .order_by(Weather.recorded_at.desc())
         .first()
     )
 

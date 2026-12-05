@@ -10,6 +10,7 @@ import Link from "next/link";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, API_BASE, LiveAQIPoint, HeatmapPoint, WardDetail, ForecastPoint, AttributionResponse } from "@/lib/api";
+import { useAether } from "@/lib/AetherContext";
 import { AQIBadge } from "@/components/AQIBadge";
 import { SourceBreakdown } from "@/components/SourceBreakdown";
 import { ForecastChart } from "@/components/ForecastChart";
@@ -70,7 +71,18 @@ const DEMO_SCENARIOS = [
 
 
 export default function DashboardPage() {
-  const [city, setCity] = useState("Kolkata");
+  const { city, setCity, setSelectedWardId, setSelectedWardName } = useAether();
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const param = new URLSearchParams(window.location.search).get("city");
+      if (param && CITIES.includes(param) && param !== city) {
+        setCity(param);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const [wardError, setWardError] = useState<string | null>(null);
   const [liveData, setLiveData] = useState<LiveAQIPoint[]>([]);
   const [heatmapData, setHeatmapData] = useState<HeatmapPoint[]>([]);
   const [selectedWard, setSelectedWard] = useState<WardDetail | null>(null);
@@ -113,6 +125,7 @@ export default function DashboardPage() {
 
   // Timeline Scrubber & Clean Commute States
   const [timelineOffset, setTimelineOffset] = useState(0);
+  const [timelineWards, setTimelineWards] = useState<HeatmapPoint[] | null>(null);
   const [commuteModalOpen, setCommuteModalOpen] = useState(false);
   const [activeCommuteRoute, setActiveCommuteRoute] = useState<{ waypoints: Array<[number, number]>; color: string } | null>(null);
   const [showHotspots, setShowHotspots] = useState(false);
@@ -203,6 +216,14 @@ export default function DashboardPage() {
   };
 
   useEffect(() => {
+    setSelectedWard(null);
+    setSidebarOpen(false);
+    setTimelineOffset(0);
+    setSimulatedWards([]);
+    setActiveCommuteRoute(null);
+  }, [city]);
+
+  useEffect(() => {
     loadData();
     const interval = setInterval(loadData, 5 * 60 * 1000); // refresh every 5 min
     return () => clearInterval(interval);
@@ -223,12 +244,18 @@ export default function DashboardPage() {
     let socket: WebSocket | null = null;
     let reconnectTimeout: NodeJS.Timeout;
     let retries = 0;
+    let isCancelled = false;
     
     const connect = () => {
+      if (isCancelled) return;
       try {
         socket = new WebSocket(wsUrl);
         
         socket.onopen = () => {
+          if (isCancelled) {
+            socket?.close();
+            return;
+          }
           retries = 0;
           console.log(`[AETHER WS] Subscribed to live telemetry for ${city}`);
         };
@@ -270,7 +297,8 @@ export default function DashboardPage() {
           }
         };
         
-        socket.onclose = (event) => {
+        socket.onclose = () => {
+          if (isCancelled) return;
           retries++;
           const delay = retries > 3 ? 60000 : 10000;
           reconnectTimeout = setTimeout(connect, delay);
@@ -278,7 +306,7 @@ export default function DashboardPage() {
         
         socket.onerror = () => {
           try {
-            if (socket) socket.close();
+            if (socket && socket.readyState === WebSocket.OPEN) socket.close();
           } catch (_) {}
         };
       } catch (_) {}
@@ -287,17 +315,13 @@ export default function DashboardPage() {
     connect();
     
     return () => {
-      if (socket) socket.close();
+      isCancelled = true;
       clearTimeout(reconnectTimeout);
+      if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.close();
+      }
     };
   }, [city]);
-
-  useEffect(() => {
-    if (typeof window !== "undefined" && window.innerWidth < 768) {
-      setTwinSimMinimized(true);
-      setControlsMinimized(true);
-    }
-  }, []);
 
   // Reset wind override logic
   const handleResetWind = useCallback(() => {
@@ -446,35 +470,45 @@ export default function DashboardPage() {
     return () => clearTimeout(delay);
   }, [selectedWard, trafficReduction, constructionHalt, industrialRestriction, windSpeed, windDir, isWindOverridden]);
 
-  const simulatedHeatmapData = useMemo<HeatmapPoint[]>(() => {
-    const baseData = !simulatedWards
-      ? heatmapData
-      : heatmapData.map((w) => {
-          const simAqi = simulatedWards[w.ward_id];
-          if (simAqi !== undefined) {
-            return {
-              ...w,
-              aqi: simAqi,
-              category: getAQILevel(simAqi).label,
-            };
+  useEffect(() => {
+    if (timelineOffset === 0) {
+      setTimelineWards(null);
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(() => {
+      api.getTimeline(city, timelineOffset)
+        .then((res) => {
+          if (active && res.wards?.length) {
+            setTimelineWards(res.wards);
           }
-          return w;
-        });
+        })
+        .catch(() => {});
+    }, 150);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [city, timelineOffset]);
 
-    if (timelineOffset === 0) return baseData;
-
-    // Modulate AQI according to timeline offset (simulating diurnal day/night variation & forecast trajectory)
-    return baseData.map((w) => {
-      const diurnalFactor = Math.sin(((timelineOffset % 24) / 24) * 2 * Math.PI) * 0.18;
-      const trendFactor = (timelineOffset / 72) * 0.12;
-      const adjustedAqi = Math.max(25, Math.round(w.aqi * (1 + diurnalFactor + trendFactor)));
-      return {
-        ...w,
-        aqi: adjustedAqi,
-        category: getAQILevel(adjustedAqi).label,
-      };
+  const simulatedHeatmapData = useMemo<HeatmapPoint[]>(() => {
+    const sourceData = timelineOffset !== 0 && timelineWards?.length ? timelineWards : heatmapData;
+    if (!simulatedWards) return sourceData;
+    return sourceData.map((w) => {
+      const simAqi = simulatedWards[w.ward_id];
+      if (simAqi !== undefined && heatmapData.length) {
+        const liveMatch = heatmapData.find((lw) => lw.ward_id === w.ward_id);
+        const ratio = liveMatch && liveMatch.aqi > 0 ? simAqi / liveMatch.aqi : 1;
+        const adjusted = Math.max(15, Math.round(w.aqi * ratio));
+        return {
+          ...w,
+          aqi: adjusted,
+          category: getAQILevel(adjusted).label,
+        };
+      }
+      return w;
     });
-  }, [heatmapData, simulatedWards, timelineOffset]);
+  }, [heatmapData, timelineWards, simulatedWards, timelineOffset]);
 
   const handleWardClick = useCallback(async (wardId: number) => {
     setSidebarOpen(true);
@@ -495,6 +529,8 @@ export default function DashboardPage() {
         wardDetail.aqi = matchingHeatmap.aqi;
       }
       setSelectedWard(wardDetail);
+      setSelectedWardId(wardDetail.id);
+      setSelectedWardName(wardDetail.name);
       setAttribution(attr);
 
       // Fetch forecast (respect developer override stored on window.__AETHER_FORECAST_MODE)
@@ -518,10 +554,12 @@ export default function DashboardPage() {
       });
     } catch (e) {
       console.error("Failed to load ward details:", e);
+      setSelectedWard(null);
+      setWardError("Could not load ward intelligence. Please try again.");
     } finally {
       setWardLoading(false);
     }
-  }, [city]);
+  }, [city, heatmapData, setSelectedWardId, setSelectedWardName]);
 
 
 
@@ -633,7 +671,7 @@ export default function DashboardPage() {
     <AppShell city={city} liveAQI={cityAvgAQI}>
     <div className="flex flex-col h-full bg-gray-950 overflow-hidden">
       {/* ── Top Navigation Bar ─────────────────────────────────────── */}
-      <header className="flex-none z-[1100] flex items-center justify-between px-4 py-2.5 bg-gray-950/95 backdrop-blur-md border-b border-white/8 shadow-md gap-3">
+      <header className="flex-none z-[1100] flex flex-wrap items-center justify-between px-3 sm:px-4 py-2 bg-gray-950/95 backdrop-blur-md border-b border-white/8 shadow-md gap-2">
         {/* Left: Page title + live indicator */}
         <div className="flex items-center gap-3 flex-none">
           <h1 className="font-semibold text-sm text-gray-200 tracking-tight">Situation Room</h1>
@@ -655,7 +693,7 @@ export default function DashboardPage() {
         )}
 
         {/* Right: Controls group */}
-        <div className="flex items-center gap-2 flex-none">
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
           {/* Data source provenance badge */}
           {(() => {
             const isLive = dataSources ? (dataSources.waqi_configured !== false || dataSources.live_active) : true;
@@ -702,9 +740,9 @@ export default function DashboardPage() {
           {/* AI Executive Briefing */}
           <button
             onClick={loadBriefing}
-            className="hidden sm:flex text-xs bg-orange-500 hover:bg-orange-400 text-white font-semibold py-1.5 px-3 rounded-lg items-center gap-1.5 shadow-lg shadow-orange-500/20 transition-all border border-orange-400/40 cursor-pointer"
+            className="flex text-xs bg-orange-500 hover:bg-orange-400 text-white font-semibold py-1.5 px-2.5 sm:px-3 rounded-lg items-center gap-1.5 shadow-lg shadow-orange-500/20 transition-all border border-orange-400/40 cursor-pointer"
           >
-            ✨ <span>Briefing</span>
+            ✨ <span className="hidden sm:inline">Briefing</span>
           </button>
 
           {/* Sensor Diagnostics */}
@@ -838,171 +876,18 @@ export default function DashboardPage() {
 
           {/* Station count badge */}
           {!loading && (
-            <div className="absolute top-3 left-3 z-[800] glass-card px-3 py-1.5 text-xs text-gray-400">
+            <div className="hidden md:block absolute top-3 left-1/2 -translate-x-1/2 z-[800] glass-card px-3 py-1.5 text-xs text-gray-300 pointer-events-none">
               {liveData.length} stations · {heatmapData.length} wards monitored
             </div>
           )}
 
           {/* Last updated */}
           {lastUpdated && (
-            <div className="absolute top-3 right-3 z-[800] glass-card px-3 py-1.5 text-xs text-gray-500">
+            <div className="hidden sm:block absolute top-3 right-14 z-[800] glass-card px-3 py-1.5 text-xs text-gray-500">
               Updated {lastUpdated.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
             </div>
           )}
 
-          {/* Floating Digital Twin Policy Panel (Auto-hides when ward drawer is active to prevent overlap) */}
-          {!sidebarOpen && (
-            <div className="absolute top-14 right-3 z-[800] glass-card p-3 md:p-4 w-72 max-w-[calc(100vw-24px)] space-y-3 border border-white/5 shadow-2xl bg-gray-950/90">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 cursor-pointer select-none" onClick={() => setTwinSimMinimized(!twinSimMinimized)}>
-                  <span className="text-[10px] text-gray-400">{twinSimMinimized ? "➕" : "➖"}</span>
-                  <h3 className="font-bold text-xs text-orange-400 uppercase tracking-wider font-semibold">Digital Twin Sim</h3>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  {simulating ? (
-                    <span className="text-[9px] bg-orange-500/10 border border-orange-500/30 text-orange-400 px-1.5 py-0.5 rounded font-black animate-pulse">EVALUATING...</span>
-                  ) : (
-                    <span className="text-[9px] bg-orange-500/10 border border-orange-500/30 text-orange-400 px-1.5 py-0.5 rounded font-black">ACTIVE</span>
-                  )}
-                </div>
-              </div>
-              
-              {!twinSimMinimized && (
-                !selectedWard ? (
-                  <div className="text-center py-2 text-[10px] text-gray-500">
-                    ⚠️ Select a ward on the map to run localized policy simulations.
-                  </div>
-                ) : (
-                  <>
-                  <div className="space-y-2.5 text-xs">
-                    <div className="space-y-2 border-b border-white/5 pb-3">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Demo Playbook</span>
-                        {activeScenarioId && (
-                          <button
-                            onClick={() => {
-                              setTrafficReduction(0);
-                              setConstructionHalt(false);
-                              setIndustrialRestriction(0);
-                            }}
-                            className="text-[9px] text-orange-400 hover:text-orange-300 font-medium cursor-pointer"
-                          >
-                            Clear
-                          </button>
-                        )}
-                      </div>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {DEMO_SCENARIOS.map((scenario) => {
-                          const isActive = activeScenarioId === scenario.id;
-                          return (
-                            <button
-                              key={scenario.id}
-                              onClick={() => {
-                                setTrafficReduction(scenario.trafficReduction);
-                                setConstructionHalt(scenario.constructionHalt);
-                                setIndustrialRestriction(scenario.industrialRestriction);
-                              }}
-                              className={`p-1.5 rounded-lg border text-left transition-all cursor-pointer ${
-                                isActive
-                                  ? "bg-orange-500/15 border-orange-500/50 text-orange-300 shadow-sm"
-                                  : "bg-gray-900/60 border-white/5 text-gray-400 hover:border-white/10 hover:text-gray-200"
-                              }`}
-                            >
-                              <span className="block text-[10px] font-bold truncate">{scenario.title}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Traffic restriction slider */}
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-[11px] text-gray-300">
-                        <span>🚗 Traffic Restrictions</span>
-                        <span className="font-bold text-orange-400">{trafficReduction}%</span>
-                      </div>
-                      <input
-                        type="range"
-                        min="0"
-                        max="100"
-                        step="10"
-                        value={trafficReduction}
-                        onChange={(e) => setTrafficReduction(Number(e.target.value))}
-                        className="w-full h-1 bg-gray-800 rounded-lg appearance-none cursor-pointer accent-orange-500"
-                      />
-                    </div>
-
-                    {/* Construction checkbox */}
-                    <div className="flex items-center justify-between p-1.5 rounded bg-gray-900/40 border border-white/5">
-                      <span className="text-gray-300 text-[11px]">🏗️ Construction Halt</span>
-                      <input
-                        type="checkbox"
-                        checked={constructionHalt}
-                        onChange={(e) => setConstructionHalt(e.target.checked)}
-                        className="w-4 h-4 rounded text-orange-500 focus:ring-0 accent-orange-500 cursor-pointer"
-                      />
-                    </div>
-
-                    {/* Industrial emission slider */}
-                    <div className="space-y-1">
-                      <div className="flex justify-between text-[11px] text-gray-300">
-                        <span>🏭 Industrial Restrictions</span>
-                        <span className="font-bold text-orange-400">{industrialRestriction}%</span>
-                      </div>
-                      <input
-                        type="range"
-                        min="0"
-                        max="100"
-                        step="10"
-                        value={industrialRestriction}
-                        onChange={(e) => setIndustrialRestriction(Number(e.target.value))}
-                        className="w-full h-1 bg-gray-800 rounded-lg appearance-none cursor-pointer accent-orange-500"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Dynamic Cost-Benefit sub-panel */}
-                  {(trafficReduction > 0 || constructionHalt || industrialRestriction > 0) && costBenefits && (
-                    <div className="pt-3 border-t border-white/5 space-y-2 text-[10px] animate-slide-up">
-                      <p className="font-bold text-orange-400 uppercase tracking-wider text-[9px]">Municipal Trade-Offs</p>
-                      <div className="grid grid-cols-2 gap-2 text-gray-400">
-                        <div className="bg-gray-900/50 p-2 rounded border border-white/5">
-                          <span className="block text-gray-500 text-[8px] uppercase font-semibold">Economic Cost</span>
-                          <span className="text-red-400 font-bold text-[11px]">₹ {costBenefits.totalCost} L</span>
-                        </div>
-                        <div className="bg-gray-900/50 p-2 rounded border border-white/5">
-                          <span className="block text-gray-500 text-[8px] uppercase font-semibold">Health Savings</span>
-                          <span className="text-emerald-400 font-bold text-[11px]">₹ {costBenefits.healthSavings} L</span>
-                        </div>
-                      </div>
-                      <div className="flex justify-between items-center bg-gray-900/80 p-2 rounded border border-white/5 text-[9px]">
-                        <span className="text-gray-400">Avoided Hospital:</span>
-                        <span className="text-gray-200 font-bold font-mono">{costBenefits.hospitalAvoided} patients/day</span>
-                      </div>
-                      <div className="flex justify-between items-center bg-gray-900/80 p-2 rounded border border-white/5 text-[9px]">
-                        <span className="text-gray-400">Strategic ROI Index:</span>
-                        <span className={`font-black font-mono text-[11px] ${costBenefits.roiColor}`}>{costBenefits.roi}</span>
-                      </div>
-                    </div>
-                  )}
-
-                  {(trafficReduction > 0 || constructionHalt || industrialRestriction > 0) && (
-                    <button
-                      onClick={() => {
-                        setTrafficReduction(0);
-                        setConstructionHalt(false);
-                        setIndustrialRestriction(0);
-                      }}
-                      className="w-full py-1 text-[10px] bg-red-950/20 border border-red-900/40 text-red-300 hover:bg-red-900/30 rounded transition-colors"
-                    >
-                      Reset Sim Overrides
-                    </button>
-                  )}
-                </>
-              )
-              )}
-            </div>
-          )}
 
           {/* AI Strategic Executive Briefing Modal */}
           {briefingOpen && (
@@ -1103,8 +988,8 @@ export default function DashboardPage() {
           )}
 
 
-          {/* Left Side Info Column (Lifted above timeline scrubber to eliminate collision) */}
-          <div className="absolute bottom-24 md:bottom-28 left-3 z-[800] max-w-[calc(100vw-24px)] flex flex-col items-start gap-3 pointer-events-auto">
+          {/* Left Side Info Column (Top-anchored with max-height so it never clips at top or collides with timeline) */}
+          <div className="absolute top-3 left-3 z-[800] max-w-[calc(100vw-24px)] max-h-[calc(100%-8rem)] overflow-y-auto pr-1 flex flex-col items-start gap-3 pointer-events-auto">
             
             {/* Floating Weather/Map Layer Control Panel (Shifted Over Health Risk Estimate) */}
             <div className="glass-card p-3 md:p-4 w-56 text-xs space-y-3 border border-white/5 shadow-lg bg-gray-950/90">
@@ -1313,13 +1198,17 @@ export default function DashboardPage() {
                 </div>
               )}
 
-              {/* Health Impact Estimate Panel */}
-              <div className="w-56 flex-none">
-                <HealthImpactCounter
-                  cityAvgAQI={cityAvgAQI}
-                  cityName={city}
-                  stationCount={liveData.length}
-                />
+              {/* CPCB AQI Scale Panel */}
+              <div className="glass-card p-3 w-56 flex-none border border-white/5 shadow-lg bg-gray-950/90 text-[10px] text-gray-300 space-y-2">
+                <p className="font-bold text-[9px] uppercase tracking-wider text-orange-400">CPCB AQI Scale</p>
+                <div className="grid grid-cols-2 gap-x-2.5 gap-y-1.5">
+                  <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#00e400] flex-none" />0–50 Good</span>
+                  <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#92d050] flex-none" />51–100 Satis.</span>
+                  <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#ffff00] flex-none" />101–200 Mod.</span>
+                  <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#ff7e00] flex-none" />201–300 Poor</span>
+                  <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#ff0000] flex-none" />301–400 V.Poor</span>
+                  <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#7e0023] flex-none" />401+ Severe</span>
+                </div>
               </div>
             </div>
           </div>
@@ -1356,6 +1245,16 @@ export default function DashboardPage() {
                   <div className="h-24 skeleton rounded-xl" />
                   <div className="h-32 skeleton rounded-xl" />
                   <div className="h-20 skeleton rounded-xl" />
+                </div>
+              ) : wardError ? (
+                <div className="rounded-xl border border-red-500/30 bg-red-950/30 p-4 text-xs text-red-200 space-y-2">
+                  <p className="font-semibold">⚠️ {wardError}</p>
+                  <button
+                    onClick={() => setSidebarOpen(false)}
+                    className="px-2.5 py-1 rounded bg-red-500/20 hover:bg-red-500/30 text-red-100 text-[11px] font-medium"
+                  >
+                    Dismiss
+                  </button>
                 </div>
               ) : selectedWard ? (
                 <>

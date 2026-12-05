@@ -277,3 +277,50 @@ class CitizenAlertSubscription(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     ward = relationship("Ward")
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    email: Mapped[str] = mapped_column(String(150), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(120))
+    role: Mapped[str] = mapped_column(String(30), default="citizen")  # "citizen", "field_officer", "commissioner"
+    password_hash: Mapped[str] = mapped_column(String(256))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class IndustrialFacility(Base):
+    __tablename__ = "industrial_facilities"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    ward_id: Mapped[int] = mapped_column(Integer, ForeignKey("wards.id"), index=True)
+    city: Mapped[str] = mapped_column(String(100), default="Kolkata", index=True)
+    name: Mapped[str] = mapped_column(String(150))
+    industry_type: Mapped[str] = mapped_column(String(80))
+    compliance_status: Mapped[str] = mapped_column(String(30), default="compliant")  # compliant, warning, violation
+    permit_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    last_inspected_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    violation_count: Mapped[int] = mapped_column(Integer, default=0)
+    estimated_pm25_kg_day: Mapped[float] = mapped_column(Float, default=12.0)
+
+    ward = relationship("Ward")
+
+
+class NotificationLog(Base):
+    __tablename__ = "notification_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    action_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("enforcement_queue.id"), nullable=True, index=True)
+    ward_id: Mapped[int] = mapped_column(Integer, ForeignKey("wards.id"), index=True)
+    city: Mapped[str] = mapped_column(String(100), default="Kolkata", index=True)
+    channel: Mapped[str] = mapped_column(String(30), default="sms_whatsapp")  # sms_whatsapp, email, ivr
+    recipient_count: Mapped[int] = mapped_column(Integer, default=0)
+    confirmed_count: Mapped[int] = mapped_column(Integer, default=0)
+    delivery_status: Mapped[str] = mapped_column(String(30), default="queued")  # sent, dry_run, failed
+    message_preview: Mapped[str] = mapped_column(Text)
+    provider_ref: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    sent_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+    ward = relationship("Ward")

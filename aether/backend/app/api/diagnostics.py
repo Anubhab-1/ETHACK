@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.api.auth import require_role
 from app.database import get_db
 from app.models import Reading, Station, VerificationReading
 
@@ -43,7 +44,11 @@ class TroubleshootingAction(BaseModel):
 
 
 @router.post("/aqi/diagnostics/recalibrate")
-def recalibrate_station(action: TroubleshootingAction, db: Session = Depends(get_db)):
+def recalibrate_station(
+    action: TroubleshootingAction,
+    db: Session = Depends(get_db),
+    _user=Depends(require_role("commissioner", "field_officer")),
+):
     """Calibrate sensor zero-point / span bias in the database."""
     station = db.query(Station).filter(Station.id == action.station_id).first()
     if not station:
@@ -63,7 +68,11 @@ def recalibrate_station(action: TroubleshootingAction, db: Session = Depends(get
 
 
 @router.post("/aqi/diagnostics/dispatch")
-def dispatch_tech_crew(action: TroubleshootingAction, db: Session = Depends(get_db)):
+def dispatch_tech_crew(
+    action: TroubleshootingAction,
+    db: Session = Depends(get_db),
+    _user=Depends(require_role("commissioner", "field_officer")),
+):
     """Log tech-crew dispatch to fix telemetry connection delays."""
     station = db.query(Station).filter(Station.id == action.station_id).first()
     if not station:

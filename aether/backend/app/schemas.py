@@ -193,8 +193,8 @@ class AdvisoryRequest(BaseModel):
         description="User's air quality question (max 500 characters)",
     )
     language: Literal["en", "bn", "hi"] = "en"
-    lat: Optional[float] = None
-    lon: Optional[float] = None
+    lat: Optional[float] = Field(None, ge=-90, le=90)
+    lon: Optional[float] = Field(None, ge=-180, le=180)
     session_id: Optional[str] = None
 
     @field_validator("question")
@@ -245,10 +245,10 @@ class CitizenReportIn(BaseModel):
     city: str
     reporter_name: Optional[str] = "Anonymous"
     report_type: str
-    description: str
-    severity: str = "medium"
-    lat: float
-    lon: float
+    description: str = Field(..., min_length=1, max_length=1000)
+    severity: Literal["low", "medium", "high", "critical"] = "medium"
+    lat: float = Field(..., ge=-90, le=90)
+    lon: float = Field(..., ge=-180, le=180)
     photo_url: Optional[str] = None
 
 
@@ -280,7 +280,7 @@ class CitizenSubscriptionIn(BaseModel):
     phone_number: Optional[str] = None
     email: Optional[str] = None
     language: str = "en"
-    notify_level: str = "poor"  # moderate, poor, very_poor, severe
+    notify_level: Literal["moderate", "poor", "very_poor", "severe"] = "poor"
 
 
 class CitizenSubscriptionOut(BaseModel):

@@ -1,6 +1,6 @@
 "use client";
 /**
- * AETHER â€” AppShell
+ * AETHER — AppShell
  * Persistent collapsible sidebar + topbar wrapper for all inner pages.
  * Replaces the one-off navigation each page currently builds independently.
  */
@@ -8,62 +8,39 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { api, isUsingMockData, logoutUser, AuthUser } from "@/lib/api";
+import { useAether, SUPPORTED_CITIES } from "@/lib/AetherContext";
+import { AuthModal } from "@/components/AuthModal";
 import {
   LayoutDashboard,
-  TrendingUp,
   Shield,
   BarChart2,
-  MessageSquare,
-  Briefcase,
   Users,
-  FileText,
   ChevronLeft,
   ChevronRight,
-  Activity,
   Wifi,
   WifiOff,
   Menu,
   X,
   Hexagon,
   Home,
-  Cpu,
+  LogIn,
+  LogOut,
+  ShieldCheck,
 } from "lucide-react";
 
-const NAV_SECTIONS = [
+const NAV_SECTIONS: Array<{
+  label: string;
+  items: Array<{ href: string; icon: typeof Home; label: string; shortLabel: string; badge?: string | null }>;
+}> = [
   {
-    label: "Command Center",
+    label: "Workspaces",
     items: [
-      { href: "/", icon: Home, label: "Home", shortLabel: "Home" },
-      { href: "/dashboard", icon: LayoutDashboard, label: "Situation Room", shortLabel: "Map", badge: "LIVE" },
-      { href: "/forecast", icon: TrendingUp, label: "72h Forecast", shortLabel: "Forecast", badge: "AI" },
-    ],
-  },
-  {
-    label: "Enforcement",
-    items: [
-      { href: "/enforcement", icon: Shield, label: "Enforcement", shortLabel: "Enforce", badge: null },
-      { href: "/field-officer", icon: Briefcase, label: "Field Officer", shortLabel: "Field", badge: null },
-    ],
-  },
-  {
-    label: "Analytics",
-    items: [
-      { href: "/compare", icon: BarChart2, label: "Multi-City", shortLabel: "Compare", badge: null },
-      { href: "/commissioner", icon: Activity, label: "Commissioner", shortLabel: "Commsr.", badge: null },
-    ],
-  },
-  {
-    label: "Public",
-    items: [
-      { href: "/advisory", icon: MessageSquare, label: "Advisory AI", shortLabel: "Advisory", badge: "NLP" },
-      { href: "/citizen", icon: Users, label: "Citizen Portal", shortLabel: "Citizen", badge: null },
-      { href: "/reports", icon: FileText, label: "Reports", shortLabel: "Reports", badge: null },
-    ],
-  },
-  {
-    label: "Administration",
-    items: [
-      { href: "/models", icon: Cpu, label: "AI Models & API", shortLabel: "Models", badge: "ML" },
+      { href: "/", icon: Home, label: "Overview", shortLabel: "Home" },
+      { href: "/dashboard", icon: LayoutDashboard, label: "Live Air Map", shortLabel: "Map", badge: "LIVE" },
+      { href: "/operations", icon: Shield, label: "Operations", shortLabel: "Ops" },
+      { href: "/analytics", icon: BarChart2, label: "Analytics", shortLabel: "Analytics" },
+      { href: "/citizen", icon: Users, label: "Citizen Hub", shortLabel: "Citizen" },
     ],
   },
 ];
@@ -106,24 +83,36 @@ interface SidebarContentProps {
   collapsed: boolean;
   pathname: string;
   city: string;
+  onChangeCity: (c: string) => void;
   liveAQI?: number | null;
   aqiColor: string;
   aqiLabel: string;
   timeStr: string;
   dateStr: string;
   online: boolean;
+  usingMock: boolean;
+  authUser: AuthUser | null;
+  onOpenAuth: () => void;
+  onLogout: () => void;
+  isOfficerOrAbove: boolean;
 }
 
 function SidebarContent({
   collapsed,
   pathname,
   city,
+  onChangeCity,
   liveAQI,
   aqiColor,
   aqiLabel,
   timeStr,
   dateStr,
   online,
+  usingMock,
+  authUser,
+  onOpenAuth,
+  onLogout,
+  isOfficerOrAbove,
 }: SidebarContentProps) {
   return (
     <div className="flex flex-col h-full">
@@ -142,7 +131,18 @@ function SidebarContent({
       {!collapsed && (
         <div className="mx-3 mt-3 mb-1 p-3 rounded-xl border border-white/6 bg-gradient-to-br from-slate-900/60 to-slate-900/30">
           <div className="flex items-center justify-between mb-1.5">
-            <span className="text-[10px] text-slate-500 font-semibold uppercase tracking-wider">{city} AQI</span>
+            <select
+              value={city}
+              onChange={(e) => onChangeCity(e.target.value)}
+              aria-label="Active City"
+              className="bg-transparent text-[10px] text-slate-300 font-semibold uppercase tracking-wider focus:outline-none cursor-pointer hover:text-orange-400 transition-colors"
+            >
+              {SUPPORTED_CITIES.map((c) => (
+                <option key={c} value={c} className="bg-gray-900 text-slate-200">
+                  {c} AQI
+                </option>
+              ))}
+            </select>
             <span className="flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: aqiColor }} />
               <span className="text-[10px] text-slate-400 font-mono" suppressHydrationWarning>{timeStr}</span>
@@ -176,7 +176,9 @@ function SidebarContent({
               </p>
             )}
             <div className="space-y-0.5">
-              {section.items.map((item) => {
+              {section.items
+                .filter((item) => item.href !== "/operations" || isOfficerOrAbove)
+                .map((item) => {
                 const isActive = pathname === item.href || (item.href !== "/" && pathname.startsWith(item.href));
                 const Icon = item.icon;
                 return (
@@ -184,6 +186,7 @@ function SidebarContent({
                     key={item.href}
                     href={item.href}
                     title={collapsed ? item.label : undefined}
+                    aria-current={pathname === item.href ? "page" : undefined}
                     className={`flex items-center ${collapsed ? "justify-center px-2" : "gap-2.5 px-3"} py-2 rounded-lg text-sm transition-all duration-150 group relative ${
                       isActive
                         ? "bg-orange-500/12 text-orange-400 border border-orange-500/20"
@@ -212,12 +215,60 @@ function SidebarContent({
         ))}
       </nav>
 
-      <div className={`border-t border-white/5 ${collapsed ? "p-2" : "p-3"}`}>
+      <div className={`border-t border-white/5 ${collapsed ? "p-2" : "p-3"} space-y-2.5`}>
+        {!collapsed ? (
+          authUser ? (
+            <div className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg bg-white/[0.03] border border-white/10">
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-slate-200 truncate">{authUser.name}</div>
+                <div className="text-[9px] uppercase tracking-wider text-orange-400 font-semibold">
+                  {authUser.role.replace("_", " ")}
+                </div>
+              </div>
+              <button
+                onClick={onLogout}
+                className="p-1.5 rounded-md text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer shrink-0"
+                title="Sign out"
+              >
+                <LogOut size={13} />
+              </button>
+            </div>
+          ) : (
+            <button
+              onClick={onOpenAuth}
+              className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/[0.04] hover:bg-orange-500/15 border border-white/10 hover:border-orange-500/30 text-[11px] font-medium text-slate-300 hover:text-orange-300 transition-colors cursor-pointer"
+            >
+              <LogIn size={13} />
+              <span>Sign In</span>
+            </button>
+          )
+        ) : (
+          <div className="flex justify-center">
+            {authUser ? (
+              <button
+                onClick={onLogout}
+                className="p-1.5 rounded-md text-orange-400 hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                title={`Signed in as ${authUser.name} (${authUser.role}) — Click to sign out`}
+              >
+                <ShieldCheck size={14} />
+              </button>
+            ) : (
+              <button
+                onClick={onOpenAuth}
+                className="p-1.5 rounded-md text-slate-400 hover:text-orange-400 hover:bg-orange-500/10 transition-colors cursor-pointer"
+                title="Sign In"
+              >
+                <LogIn size={14} />
+              </button>
+            )}
+          </div>
+        )}
+
         {!collapsed ? (
           <div className="flex items-center justify-between text-[10px] text-slate-600">
-            <span className="flex items-center gap-1">
-              {online ? <Wifi size={10} className="text-emerald-500" /> : <WifiOff size={10} className="text-red-500" />}
-              {online ? "Connected" : "Offline"}
+            <span className={`flex items-center gap-1 ${usingMock ? "text-amber-400" : ""}`}>
+              {!online ? <WifiOff size={10} className="text-red-500" /> : <Wifi size={10} className={usingMock ? "text-amber-400" : "text-emerald-500"} />}
+              {!online ? "Offline" : usingMock ? "Cached / Demo" : "Connected"}
             </span>
             <span suppressHydrationWarning>{dateStr}</span>
           </div>
@@ -231,12 +282,49 @@ function SidebarContent({
   );
 }
 
-export function AppShell({ children, city = "Kolkata", liveAQI }: AppShellProps) {
+export function AppShell({ children, city: propCity, liveAQI }: AppShellProps) {
   const pathname = usePathname();
+  const { city: ctxCity, setCity, authUser, isOfficerOrAbove } = useAether();
+  const city = propCity || ctxCity;
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [time, setTime] = useState(new Date());
   const [online, setOnline] = useState(true);
+  const [usingMock, setUsingMock] = useState(false);
+  const [fetchedAQI, setFetchedAQI] = useState<number | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+
+  useEffect(() => {
+    const onOpenAuth = () => setAuthModalOpen(true);
+    window.addEventListener("aether:open-auth", onOpenAuth);
+    return () => window.removeEventListener("aether:open-auth", onOpenAuth);
+  }, []);
+
+  useEffect(() => {
+    setUsingMock(isUsingMockData());
+    const onMode = (e: Event) => {
+      const detail = (e as CustomEvent<{ isMock: boolean }>).detail;
+      if (detail) setUsingMock(detail.isMock);
+    };
+    window.addEventListener("aether:data-mode", onMode);
+    return () => window.removeEventListener("aether:data-mode", onMode);
+  }, []);
+
+  useEffect(() => {
+    if (liveAQI !== undefined && liveAQI !== null) return;
+    let active = true;
+    setFetchedAQI(null);
+    api.liveAQI(city)
+      .then((pts) => {
+        if (!active) return;
+        const valid = pts.filter((p) => p.aqi !== null && p.aqi !== undefined);
+        if (valid.length > 0) {
+          setFetchedAQI(Math.round(valid.reduce((s, p) => s + (p.aqi || 0), 0) / valid.length));
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [city, liveAQI]);
 
   useEffect(() => {
     const timer = setInterval(() => setTime(new Date()), 60000);
@@ -244,6 +332,7 @@ export function AppShell({ children, city = "Kolkata", liveAQI }: AppShellProps)
   }, []);
 
   useEffect(() => {
+    setOnline(navigator.onLine);
     const onOnline = () => setOnline(true);
     const onOffline = () => setOnline(false);
     window.addEventListener("online", onOnline);
@@ -265,6 +354,14 @@ export function AppShell({ children, city = "Kolkata", liveAQI }: AppShellProps)
   }, [pathname]);
 
   useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  useEffect(() => {
     // Trigger window resize event repeatedly during transition to ensure Leaflet maps and charts scale smoothly
     const startTime = Date.now();
     const interval = setInterval(() => {
@@ -276,8 +373,9 @@ export function AppShell({ children, city = "Kolkata", liveAQI }: AppShellProps)
     return () => clearInterval(interval);
   }, [collapsed]);
 
-  const aqiColor = getAQIColor(liveAQI ?? null);
-  const aqiLabel = getAQILabel(liveAQI ?? null);
+  const resolvedAQI = liveAQI ?? fetchedAQI;
+  const aqiColor = getAQIColor(resolvedAQI);
+  const aqiLabel = getAQILabel(resolvedAQI);
   const timeStr = time.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false });
   const dateStr = time.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 
@@ -292,12 +390,18 @@ export function AppShell({ children, city = "Kolkata", liveAQI }: AppShellProps)
           collapsed={collapsed}
           pathname={pathname}
           city={city}
-          liveAQI={liveAQI}
+          onChangeCity={setCity}
+          liveAQI={resolvedAQI}
           aqiColor={aqiColor}
           aqiLabel={aqiLabel}
           timeStr={timeStr}
           dateStr={dateStr}
           online={online}
+          usingMock={usingMock}
+          authUser={authUser}
+          onOpenAuth={() => setAuthModalOpen(true)}
+          onLogout={logoutUser}
+          isOfficerOrAbove={isOfficerOrAbove}
         />
         <button
           onClick={() => setCollapsed((current) => !current)}
@@ -316,12 +420,18 @@ export function AppShell({ children, city = "Kolkata", liveAQI }: AppShellProps)
               collapsed={false}
               pathname={pathname}
               city={city}
-              liveAQI={liveAQI}
+              onChangeCity={setCity}
+              liveAQI={resolvedAQI}
               aqiColor={aqiColor}
               aqiLabel={aqiLabel}
               timeStr={timeStr}
               dateStr={dateStr}
               online={online}
+              usingMock={usingMock}
+              authUser={authUser}
+              onOpenAuth={() => { setMobileOpen(false); setAuthModalOpen(true); }}
+              onLogout={logoutUser}
+              isOfficerOrAbove={isOfficerOrAbove}
             />
             <button
               onClick={() => setMobileOpen(false)}
@@ -348,23 +458,22 @@ export function AppShell({ children, city = "Kolkata", liveAQI }: AppShellProps)
             <Hexagon size={20} className="text-orange-500" strokeWidth={2} fill="rgba(249,115,22,0.15)" />
             <span className="font-black text-white text-base tracking-tight">AETHER</span>
           </div>
-          {liveAQI !== null && liveAQI !== undefined && (
+          {resolvedAQI !== null && resolvedAQI !== undefined && (
             <span className="text-xs font-black px-2.5 py-1 rounded-lg border font-mono shadow-sm" style={{ color: aqiColor, background: `${aqiColor}18`, borderColor: `${aqiColor}44` }}>
-              AQI {liveAQI}
+              AQI {resolvedAQI}
             </span>
           )}
         </div>
 
-        <main className="flex-1 overflow-auto pb-16 md:pb-0">{children}</main>
+        <main className="flex-1 overflow-y-auto overflow-x-hidden pb-16 md:pb-0">{children}</main>
 
         {/* ── Mobile Bottom Navigation Bar (Phone Screens) ── */}
         <div className="fixed bottom-0 left-0 right-0 z-[9999] md:hidden bg-gray-950/95 backdrop-blur-xl border-t border-white/10 px-2 py-1 flex items-center justify-around shadow-2xl pointer-events-auto">
           {[
             { href: "/dashboard", icon: LayoutDashboard, label: "Map" },
-            { href: "/forecast", icon: TrendingUp, label: "Forecast" },
-            { href: "/enforcement", icon: Shield, label: "Enforce" },
-            { href: "/advisory", icon: MessageSquare, label: "Advisory" },
-            { href: "/field-officer", icon: Briefcase, label: "Field" },
+            ...(isOfficerOrAbove ? [{ href: "/operations", icon: Shield, label: "Ops" }] : []),
+            { href: "/analytics", icon: BarChart2, label: "Analytics" },
+            { href: "/citizen", icon: Users, label: "Citizen" },
           ].map((navItem) => {
             const isActive = pathname === navItem.href || (navItem.href !== "/" && pathname.startsWith(navItem.href));
             const IconComponent = navItem.icon;
@@ -383,6 +492,8 @@ export function AppShell({ children, city = "Kolkata", liveAQI }: AppShellProps)
           })}
         </div>
       </div>
+
+      <AuthModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} />
     </div>
   );
 }

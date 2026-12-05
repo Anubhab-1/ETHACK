@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
-import { X, Navigation, ShieldCheck, Clock, Activity, ArrowRight, HeartPulse, Sparkles, CheckCircle2 } from "lucide-react";
+import { useState, useEffect } from "react";
+import { X, Navigation, ShieldCheck, Clock, ArrowRight, HeartPulse, Sparkles, CheckCircle2 } from "lucide-react";
+import { api, CleanRouteLeg } from "@/lib/api";
 
 interface CleanAirRouteModalProps {
   isOpen: boolean;
@@ -21,6 +22,7 @@ interface CommutePreset {
     avgAqi: number;
     inhaledDoseUg: number;
     via: string;
+    waypoints?: Array<[number, number]>;
   };
   cleanRoute: {
     durationMins: number;
@@ -154,42 +156,95 @@ export function CleanAirRouteModal({
   const cityPresets = PRESETS[city] || PRESETS.Kolkata;
   const [selectedPreset, setSelectedPreset] = useState<CommutePreset>(cityPresets[0]);
   const [activeMode, setActiveMode] = useState<"clean" | "fastest">("clean");
+  const [liveRouteData, setLiveRouteData] = useState<{
+    source: string;
+    fastest: CleanRouteLeg;
+    clean: CleanRouteLeg;
+  } | null>(null);
+  const [routeLoading, setRouteLoading] = useState(false);
+
+  useEffect(() => {
+    setSelectedPreset((PRESETS[city] || PRESETS.Kolkata)[0]);
+    setLiveRouteData(null);
+  }, [city]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const pts = selectedPreset.cleanRoute.waypoints;
+    if (!pts || pts.length < 2) return;
+    const [oLat, oLon] = pts[0];
+    const [dLat, dLon] = pts[pts.length - 1];
+    let active = true;
+    setRouteLoading(true);
+    setLiveRouteData(null);
+    api.getCleanRoute(city, oLat, oLon, dLat, dLon)
+      .then((res) => {
+        if (active && res.source === "osrm_live" && res.fastest_route && res.clean_route) {
+          setLiveRouteData({
+            source: res.source,
+            fastest: res.fastest_route,
+            clean: res.clean_route,
+          });
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setRouteLoading(false);
+      });
+    return () => { active = false; };
+  }, [isOpen, city, selectedPreset]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
-  const reductionPct = Math.round(
-    ((selectedPreset.fastestRoute.inhaledDoseUg - selectedPreset.cleanRoute.inhaledDoseUg) /
-      selectedPreset.fastestRoute.inhaledDoseUg) *
-      100
-  );
+  const activeClean = liveRouteData?.clean || selectedPreset.cleanRoute;
+  const activeFastest = liveRouteData?.fastest || selectedPreset.fastestRoute;
 
-  const extraMinutes =
-    selectedPreset.cleanRoute.durationMins - selectedPreset.fastestRoute.durationMins;
+  const reductionPct = activeFastest.inhaledDoseUg > 0
+    ? Math.max(0, Math.round(((activeFastest.inhaledDoseUg - activeClean.inhaledDoseUg) / activeFastest.inhaledDoseUg) * 100))
+    : 0;
+
+  const extraMinutes = Math.max(0, activeClean.durationMins - activeFastest.durationMins);
 
   return (
-    <div className="fixed inset-0 z-[500] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-[#080d16] border border-white/10 rounded-2xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-200">
+    <div
+      className="fixed inset-0 z-[1200] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-[#080d16] border border-white/10 rounded-2xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[88vh] animate-in fade-in zoom-in-95 duration-200"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
-        <div className="p-5 border-b border-white/10 flex items-center justify-between bg-gradient-to-r from-emerald-500/10 via-transparent to-orange-500/10">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
+        <div className="p-4 sm:p-5 border-b border-white/10 flex items-start sm:items-center justify-between gap-3 bg-gradient-to-r from-emerald-500/10 via-transparent to-orange-500/10">
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
               <Navigation className="w-5 h-5" />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-lg font-bold text-white tracking-tight">Clean-Air Commute Navigator</h2>
-                <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400 font-semibold border border-emerald-500/30">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">Clean-Air Commute Navigator</h2>
+                <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400 font-semibold border border-emerald-500/30 whitespace-nowrap">
                   AI Exposure Routing
                 </span>
               </div>
-              <p className="text-xs text-gray-400">
+              <p className="text-xs text-gray-400 mt-0.5">
                 Minimizes particulate inhalation dose (PM2.5 & NO₂) using real-time micro-climate dispersion
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+            aria-label="Close modal"
+            className="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -248,25 +303,25 @@ export function CleanAirRouteModal({
               <div className="space-y-3">
                 <div>
                   <div className="text-2xl font-black text-white flex items-baseline gap-2 font-mono">
-                    {selectedPreset.cleanRoute.durationMins} <span className="text-xs font-sans text-gray-400">mins</span>
+                    {activeClean.durationMins} <span className="text-xs font-sans text-gray-400">mins</span>
                     <span className="text-xs text-amber-400 font-mono font-normal">
                       (+{extraMinutes} mins trade-off)
                     </span>
                   </div>
-                  <p className="text-xs text-gray-400 mt-0.5">{selectedPreset.cleanRoute.via}</p>
+                  <p className="text-xs text-gray-400 mt-0.5">{activeClean.via}</p>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/5">
                   <div className="bg-white/5 p-2 rounded-lg">
                     <p className="text-[10px] text-gray-400 uppercase">Avg Exposure AQI</p>
                     <p className="text-sm font-bold text-emerald-300 font-mono">
-                      {selectedPreset.cleanRoute.avgAqi} AQI
+                      {activeClean.avgAqi} AQI
                     </p>
                   </div>
                   <div className="bg-white/5 p-2 rounded-lg">
                     <p className="text-[10px] text-gray-400 uppercase">Inhaled PM2.5</p>
                     <p className="text-sm font-bold text-emerald-300 font-mono">
-                      {selectedPreset.cleanRoute.inhaledDoseUg} µg
+                      {activeClean.inhaledDoseUg} µg
                     </p>
                   </div>
                 </div>
@@ -295,25 +350,25 @@ export function CleanAirRouteModal({
               <div className="space-y-3">
                 <div>
                   <div className="text-2xl font-black text-white flex items-baseline gap-2 font-mono">
-                    {selectedPreset.fastestRoute.durationMins} <span className="text-xs font-sans text-gray-400">mins</span>
+                    {activeFastest.durationMins} <span className="text-xs font-sans text-gray-400">mins</span>
                     <span className="text-xs text-rose-400 font-mono font-normal">
                       High Pollution Corridor
                     </span>
                   </div>
-                  <p className="text-xs text-gray-400 mt-0.5">{selectedPreset.fastestRoute.via}</p>
+                  <p className="text-xs text-gray-400 mt-0.5">{activeFastest.via}</p>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/5">
                   <div className="bg-white/5 p-2 rounded-lg">
                     <p className="text-[10px] text-gray-400 uppercase">Avg Exposure AQI</p>
                     <p className="text-sm font-bold text-rose-400 font-mono">
-                      {selectedPreset.fastestRoute.avgAqi} AQI
+                      {activeFastest.avgAqi} AQI
                     </p>
                   </div>
                   <div className="bg-white/5 p-2 rounded-lg">
                     <p className="text-[10px] text-gray-400 uppercase">Inhaled PM2.5</p>
                     <p className="text-sm font-bold text-rose-400 font-mono">
-                      {selectedPreset.fastestRoute.inhaledDoseUg} µg
+                      {activeFastest.inhaledDoseUg} µg
                     </p>
                   </div>
                 </div>
@@ -332,18 +387,18 @@ export function CleanAirRouteModal({
                   Lung Protection Dividend: -{reductionPct}% Inhaled Fine Particulates
                 </p>
                 <p className="text-[11px] text-gray-400">
-                  Choosing the green corridor avoids {(selectedPreset.fastestRoute.inhaledDoseUg - selectedPreset.cleanRoute.inhaledDoseUg).toFixed(1)} µg of alveolar toxic deposition for just {extraMinutes} extra minutes of travel time.
+                  Choosing the green corridor avoids {Math.max(0, activeFastest.inhaledDoseUg - activeClean.inhaledDoseUg).toFixed(1)} µg of alveolar toxic deposition for just {extraMinutes} extra minutes of travel time.
                 </p>
               </div>
             </div>
             <span className="hidden sm:inline-block px-3 py-1 rounded-lg bg-emerald-500/20 text-emerald-400 font-mono text-xs font-bold shrink-0">
-              Health Optimal
+              {routeLoading ? "OSRM Syncing..." : liveRouteData ? "OSRM Live Route" : "Health Optimal"}
             </span>
           </div>
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-white/10 bg-white/[0.02] flex items-center justify-between">
+        <div className="p-4 border-t border-white/10 bg-white/[0.02] flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-gray-400 font-mono">
             Mode: <span className="text-white font-bold">{activeMode === "clean" ? "Green Corridor" : "Fastest Route"}</span>
           </div>
@@ -357,8 +412,12 @@ export function CleanAirRouteModal({
             <button
               onClick={() => {
                 if (onApplyRouteToMap) {
+                  const chosenWaypoints =
+                    activeMode === "clean"
+                      ? activeClean.waypoints
+                      : activeFastest.waypoints || activeClean.waypoints;
                   onApplyRouteToMap(
-                    selectedPreset.cleanRoute.waypoints,
+                    chosenWaypoints,
                     activeMode === "clean" ? "#10b981" : "#f43f5e"
                   );
                 }

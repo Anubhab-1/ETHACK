@@ -10,6 +10,7 @@ from datetime import datetime
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from app.api.auth import decode_access_token, require_role
 from app.config import get_settings
 from app.database import get_db
 from app.models import Attribution, EnforcementAction, Ward
@@ -190,7 +191,11 @@ def get_enforcement_queue(
 
 
 @router.post("/enforcement/approve-decree", response_model=EnforcementActionOut)
-def approve_decree(payload: DecreeSignOffIn, db: Session = Depends(get_db)):
+def approve_decree(
+    payload: DecreeSignOffIn,
+    db: Session = Depends(get_db),
+    _user=Depends(require_role("commissioner")),
+):
     """Approve a consensus committee decree and deploy it as a live enforcement task."""
     ward = db.query(Ward).filter(Ward.id == payload.ward_id).first()
     if not ward:
@@ -226,6 +231,7 @@ def update_enforcement_status(
     action_id: int,
     update: EnforcementStatusUpdate,
     db: Session = Depends(get_db),
+    _user=Depends(require_role("commissioner", "field_officer")),
 ):
     """Mark an enforcement action as deployed or resolved, enforcing a state-machine."""
     action = (
@@ -302,19 +308,36 @@ def update_enforcement_status(
     return {"id": action.id, "status": action.status, "updated": True}
 
 
+def _verify_admin_or_commissioner(
+    authorization: str | None, x_admin_key: str | None
+) -> None:
+    """Allow either a Commissioner Bearer token or a valid X-Admin-Key header."""
+    if authorization and authorization.lower().startswith("bearer "):
+        user = decode_access_token(authorization.split(" ", 1)[1].strip())
+        if user.get("role") != "commissioner":
+            raise HTTPException(
+                status_code=403,
+                detail="Requires commissioner role",
+            )
+        return
+    settings = get_settings()
+    if x_admin_key and x_admin_key == settings.admin_key:
+        return
+    raise HTTPException(status_code=403, detail="Forbidden: Commissioner token or X-Admin-Key required")
+
+
 @router.post("/enforcement/{action_id}/broadcast")
 def broadcast_alerts(
     action_id: int,
     db: Session = Depends(get_db),
+    authorization: str | None = Header(None),
     x_admin_key: str | None = Header(None, alias="X-Admin-Key"),
 ):
-    """Broadcast localized alerts to residents in the ward. Simulates and sends IVR / WhatsApp / SMS alerts."""
-    settings = get_settings()
-    if x_admin_key != settings.admin_key:
-        raise HTTPException(status_code=403, detail="Forbidden: Invalid X-Admin-Key")
-    import random
-
+    """Broadcast localized alerts to residents in the ward and persist a NotificationLog."""
+    _verify_admin_or_commissioner(authorization, x_admin_key)
     import requests
+    from app.models import CitizenAlertSubscription, NotificationLog, Ward
+    from app.services.attributor import get_current_aqi_for_ward
 
     action = (
         db.query(EnforcementAction).filter(EnforcementAction.id == action_id).first()
@@ -322,13 +345,26 @@ def broadcast_alerts(
     if not action:
         raise HTTPException(status_code=404, detail="Action not found")
 
-    # Broadcast alerts to random count of residents (e.g. 120 to 240)
-    action.alerts_sent = random.randint(120, 240)
+    sub_count = (
+        db.query(CitizenAlertSubscription)
+        .filter(CitizenAlertSubscription.ward_id == action.ward_id)
+        .count()
+    )
+    ward = db.query(Ward).filter(Ward.id == action.ward_id).first()
+    aqi_val = get_current_aqi_for_ward(ward, db) if ward else None
+
+    message_body = (
+        f"AETHER Alert: {ward.name if ward else f'Ward #{action.ward_id}'} "
+        f"AQI is {round(aqi_val) if isinstance(aqi_val, (int, float)) else 'elevated'}. "
+        f"Enforcement action '{action.target_type}' deployed. Limit outdoor exposure."
+    )
+
+    action.alerts_sent = max(1, sub_count)
     action.alerts_confirmed = 0
     action.status = "deployed"
 
     # Attempt real Twilio SMS if credentials are configured
-    twilio_status = "simulated"
+    twilio_status = "dry_run"
     if (
         settings.twilio_account_sid
         and settings.twilio_auth_token
@@ -336,18 +372,6 @@ def broadcast_alerts(
         and settings.twilio_to_number
     ):
         try:
-            from app.models import Ward
-            from app.services.attributor import get_current_aqi_for_ward
-
-            ward = db.query(Ward).filter(Ward.id == action.ward_id).first()
-            aqi_val = get_current_aqi_for_ward(ward, db) if ward else "N/A"
-
-            message_body = (
-                f"KMC Alert: Ward {ward.ward_no if ward else '?'} ({ward.name if ward else '?'}) "
-                f"AQI is severe ({round(aqi_val) if isinstance(aqi_val, (int, float)) else aqi_val}). "
-                f"Enforcement action '{action.target_type}' deployed. Citizens advised to wear masks and limit outdoor activities."
-            )
-
             url = f"https://api.twilio.com/2010-04-01/Accounts/{settings.twilio_account_sid}/Messages.json"
             auth = (settings.twilio_account_sid, settings.twilio_auth_token)
             data = {
@@ -368,6 +392,18 @@ def broadcast_alerts(
             twilio_status = f"error_{str(e)}"
             logger.error(f"Error invoking Twilio alert gateway: {e}")
 
+    log_entry = NotificationLog(
+        action_id=action.id,
+        ward_id=action.ward_id,
+        city=action.city,
+        channel="sms_whatsapp",
+        recipient_count=action.alerts_sent,
+        confirmed_count=0,
+        delivery_status="sent" if twilio_status.startswith("sent_") else "dry_run" if twilio_status == "dry_run" else "failed",
+        message_preview=message_body,
+        provider_ref=twilio_status,
+    )
+    db.add(log_entry)
     db.commit()
     db.refresh(action)
     return {
@@ -380,16 +416,46 @@ def broadcast_alerts(
     }
 
 
+@router.get("/enforcement/notifications")
+def list_notifications(city: str = Query("Kolkata"), limit: int = Query(20, le=50), db: Session = Depends(get_db)):
+    """Return real persisted NotificationLog audit records for a city."""
+    from app.models import NotificationLog, Ward
+
+    rows = (
+        db.query(NotificationLog, Ward.name.label("ward_name"))
+        .outerjoin(Ward, NotificationLog.ward_id == Ward.id)
+        .filter(NotificationLog.city == city)
+        .order_by(NotificationLog.sent_at.desc())
+        .limit(limit)
+        .all()
+    )
+    return [
+        {
+            "id": log.id,
+            "action_id": log.action_id,
+            "ward_id": log.ward_id,
+            "ward_name": ward_name or f"Ward #{log.ward_id}",
+            "channel": log.channel,
+            "recipient_count": log.recipient_count,
+            "confirmed_count": log.confirmed_count,
+            "delivery_status": log.delivery_status,
+            "message_preview": log.message_preview,
+            "provider_ref": log.provider_ref,
+            "sent_at": log.sent_at.isoformat() if log.sent_at else None,
+        }
+        for log, ward_name in rows
+    ]
+
+
 @router.post("/enforcement/{action_id}/alert/confirm")
 def confirm_alert_receipt(
     action_id: int,
     db: Session = Depends(get_db),
+    authorization: str | None = Header(None),
     x_admin_key: str | None = Header(None, alias="X-Admin-Key"),
 ):
-    """Simulate a citizen confirming receipt of alert via WhatsApp or IVR response."""
-    settings = get_settings()
-    if x_admin_key != settings.admin_key:
-        raise HTTPException(status_code=403, detail="Forbidden: Invalid X-Admin-Key")
+    """Record a citizen confirming receipt of alert."""
+    _verify_admin_or_commissioner(authorization, x_admin_key)
     action = (
         db.query(EnforcementAction).filter(EnforcementAction.id == action_id).first()
     )
@@ -463,11 +529,10 @@ def recompute_queue(
     background_tasks: BackgroundTasks,
     city: str = Query("Kolkata"),
     db: Session = Depends(get_db),
+    authorization: str | None = Header(None),
     x_admin_key: str | None = Header(None, alias="X-Admin-Key"),
 ):
-    settings = get_settings()
-    if x_admin_key != settings.admin_key:
-        raise HTTPException(status_code=403, detail="Forbidden: Invalid X-Admin-Key")
+    _verify_admin_or_commissioner(authorization, x_admin_key)
     """
     Trigger an async recompute of the enforcement priority queue for all wards.
     Returns 202 Accepted immediately; computation runs in the background.
