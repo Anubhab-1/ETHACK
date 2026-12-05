@@ -6,6 +6,7 @@ import remarkGfm from "remark-gfm";
 import { AppShell } from "@/components/AppShell";
 import { useAether } from "@/lib/AetherContext";
 import { api, API_BASE, CitizenReport, HeatmapPoint } from "@/lib/api";
+import { ProvenanceBadge } from "@/components/ProvenanceBadge";
 import {
   FileText,
   Bell,
@@ -179,7 +180,10 @@ export default function CitizenHubPage() {
       <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
           <div>
-            <h1 className="text-xl font-bold text-white tracking-tight">Citizen & Advisory Hub</h1>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-xl font-bold text-white tracking-tight">Citizen & Advisory Hub</h1>
+              <ProvenanceBadge sourceType="interpolated" label="Ward-Level Public Feed" />
+            </div>
             <p className="text-xs text-slate-400 mt-0.5">
               {city} Public Portal · Incident reporting, AQI alerts, and AI health/legal guidance
             </p>

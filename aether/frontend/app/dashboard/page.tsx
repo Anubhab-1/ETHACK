@@ -23,6 +23,7 @@ import { VoiceController } from "@/components/VoiceController";
 import { TimelineScrubber } from "@/components/TimelineScrubber";
 import { CleanAirRouteModal } from "@/components/CleanAirRouteModal";
 import { BriefingModal } from "@/components/dashboard/BriefingModal";
+import { ProvenanceBadge } from "@/components/ProvenanceBadge";
 import { MapLayersPanel } from "@/components/dashboard/MapLayersPanel";
 
 
@@ -698,19 +699,25 @@ export default function DashboardPage() {
           {/* Data source provenance badge */}
           {(() => {
             const isLive = dataSources ? (dataSources.waqi_configured !== false || dataSources.live_active) : true;
+            const freshnessList = liveData
+              .map((s) => s.freshness_minutes)
+              .filter((m): m is number => typeof m === "number");
+            const minFreshness = freshnessList.length > 0 ? Math.min(...freshnessList) : null;
+            const staleCount = liveData.filter((s) => s.stale).length;
             return (
-              <div className="hidden lg:flex items-center gap-1.5 text-[10px] px-2.5 py-1 rounded-full font-mono border"
-                style={{
-                  background: isLive ? "rgba(16,185,129,0.08)" : "rgba(234,179,8,0.08)",
-                  borderColor: isLive ? "rgba(16,185,129,0.25)" : "rgba(234,179,8,0.25)",
-                  color: isLive ? "#34d399" : "#eab308"
-                }}
-              >
-                <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: isLive ? "#34d399" : "#eab308" }} />
-                <span>{isLive ? "📡 WAQI/CPCB Live" : "⚠️ Fallback Mode"}</span>
-                {lastUpdated && (
-                  <span className="opacity-60 ml-0.5">· {relativeTime(lastUpdated)}</span>
-                )}
+              <div className="hidden lg:flex items-center gap-1.5">
+                <ProvenanceBadge
+                  sourceType={isLive ? "measured" : "interpolated"}
+                  label={
+                    !isLive
+                      ? "Fallback Mode"
+                      : staleCount > 0
+                        ? `WAQI Live (${staleCount} stale)`
+                        : "WAQI/CPCB Live"
+                  }
+                  freshnessMinutes={minFreshness}
+                  stale={staleCount > 0}
+                />
               </div>
             );
           })()}

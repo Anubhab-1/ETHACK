@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { useAether } from "@/lib/AetherContext";
 import { api, EnforcementAction, EnforcementStats } from "@/lib/api";
+import { API_BASE } from "@/lib/api/client";
+import { ProvenanceBadge } from "@/components/ProvenanceBadge";
 import { AgentCommitteeModal } from "@/components/AgentCommitteeModal";
 import { BroadcastModal } from "@/components/BroadcastModal";
 import {
@@ -16,9 +18,13 @@ import {
   MapPin,
   Clock,
   Sparkles,
+  FileText,
+  Lock,
+  Camera,
+  X,
 } from "lucide-react";
 
-type OpsTab = "queue" | "dispatch" | "committee";
+type OpsTab = "queue" | "dispatch" | "committee" | "audit";
 
 export default function OperationsPage() {
   const { city, selectedWardId, selectedWardName, authUser, isCommissioner, isOfficerOrAbove, openAuthModal } = useAether();
@@ -45,11 +51,53 @@ export default function OperationsPage() {
   // Modals
   const [committeeOpen, setCommitteeOpen] = useState(false);
   const [broadcastAction, setBroadcastAction] = useState<EnforcementAction | null>(null);
+  const [evidenceAction, setEvidenceAction] = useState<EnforcementAction | null>(null);
+  const [evNotes, setEvNotes] = useState("");
+  const [evSeverity, setEvSeverity] = useState("high");
+  const [evPhotoUrl, setEvPhotoUrl] = useState<string | undefined>(undefined);
+  const [evUploading, setEvUploading] = useState(false);
+  const [evSubmitting, setEvSubmitting] = useState(false);
 
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 3500);
   };
+
+  // Audit log state
+  const [auditData, setAuditData] = useState<{
+    chain_verified: boolean;
+    events: Array<{
+      id: number;
+      actor_username: string;
+      actor_role: string;
+      action: string;
+      entity_type: string;
+      entity_id: string | null;
+      city: string | null;
+      event_hash: string;
+      created_at: string;
+    }>;
+  } | null>(null);
+  const [auditLoading, setAuditLoading] = useState(false);
+
+  const loadAudit = useCallback(async () => {
+    if (!isCommissioner) return;
+    setAuditLoading(true);
+    try {
+      const data = await api.auditEvents(city, 50);
+      setAuditData(data);
+    } catch {
+      showToast("Failed to load audit trail");
+    } finally {
+      setAuditLoading(false);
+    }
+  }, [city, isCommissioner]);
+
+  useEffect(() => {
+    if (tab === "audit") {
+      loadAudit();
+    }
+  }, [tab, loadAudit]);
 
   const loadQueue = useCallback(async () => {
     setLoading(true);
@@ -95,6 +143,63 @@ export default function OperationsPage() {
     } catch {
       showToast("Could not recompute queue.");
       setLoading(false);
+    }
+  };
+
+  const handleEvidencePhoto = async (file: File) => {
+    setEvUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch(`${API_BASE}/api/reports/upload-photo`, {
+        method: "POST",
+        body: fd,
+      });
+      if (!res.ok) throw new Error("Upload failed");
+      const data = await res.json();
+      setEvPhotoUrl(data.photo_url);
+      showToast("Field evidence photo uploaded.");
+    } catch {
+      showToast("Photo upload failed (JPEG/PNG/WebP under 5MB).");
+    } finally {
+      setEvUploading(false);
+    }
+  };
+
+  const handleCaptureGps = () => {
+    if (!navigator.geolocation) {
+      showToast("Geolocation unavailable in this browser.");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const tag = `[GPS Check-in: ${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}]`;
+        setEvNotes((prev) => (prev.includes("GPS Check-in:") ? prev : `${tag} ${prev}`.trim()));
+        showToast("GPS coordinates stamped.");
+      },
+      () => showToast("Could not retrieve GPS location.")
+    );
+  };
+
+  const handleSubmitEvidence = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!evidenceAction) return;
+    setEvSubmitting(true);
+    try {
+      await api.updateEnforcementStatus(evidenceAction.id, "evidence_collected", {
+        notes: evNotes.trim() || "Field inspection evidence submitted",
+        photo_url: evPhotoUrl,
+        severity: evSeverity,
+      });
+      showToast(`Evidence recorded for Action #${evidenceAction.id}.`);
+      setEvidenceAction(null);
+      setEvNotes("");
+      setEvPhotoUrl(undefined);
+      await loadQueue();
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Failed to submit field evidence.");
+    } finally {
+      setEvSubmitting(false);
     }
   };
 
@@ -155,7 +260,98 @@ export default function OperationsPage() {
             </button>
           </div>
         </div>
-      </AppShell>
+        {evidenceAction && (
+        <div className="fixed inset-0 z-[10002] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <form
+            onSubmit={handleSubmitEvidence}
+            className="w-full max-w-md rounded-2xl bg-gray-950 border border-white/15 p-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-white">Field Inspector Evidence Capture</h3>
+                <p className="text-[11px] text-slate-400">
+                  {evidenceAction.ward_name} · Action #{evidenceAction.id}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEvidenceAction(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs text-slate-300 font-medium">Observed Severity</label>
+              <select
+                value={evSeverity}
+                onChange={(e) => setEvSeverity(e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/15 text-xs text-white"
+              >
+                <option value="low" className="bg-gray-950">Low</option>
+                <option value="medium" className="bg-gray-950">Medium</option>
+                <option value="high" className="bg-gray-950">High</option>
+                <option value="critical" className="bg-gray-950">Critical</option>
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs text-slate-300 font-medium">Inspection Notes</label>
+                <button
+                  type="button"
+                  onClick={handleCaptureGps}
+                  className="flex items-center gap-1 text-[11px] text-orange-400 hover:text-orange-300 cursor-pointer"
+                >
+                  <MapPin className="w-3 h-3" />
+                  <span>GPS Check-in</span>
+                </button>
+              </div>
+              <textarea
+                rows={3}
+                value={evNotes}
+                onChange={(e) => setEvNotes(e.target.value)}
+                placeholder="Record site observations, stack smoke, dust control status..."
+                className="w-full rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white placeholder:text-slate-500"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs text-slate-300 font-medium block">Site Photo Evidence</label>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) handleEvidencePhoto(file);
+                }}
+                className="block w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-white/15 file:bg-white/5 file:text-xs file:text-slate-200 hover:file:bg-white/10"
+              />
+              {evUploading && <p className="text-[11px] text-amber-400">Uploading photo...</p>}
+              {evPhotoUrl && <p className="text-[11px] text-emerald-400">Photo attached: {evPhotoUrl}</p>}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-white/10">
+              <button
+                type="button"
+                onClick={() => setEvidenceAction(null)}
+                className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs text-slate-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={evSubmitting || evUploading}
+                className="px-4 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {evSubmitting ? "Submitting..." : "Submit Field Evidence"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </AppShell>
     );
   }
 
@@ -165,18 +361,22 @@ export default function OperationsPage() {
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
           <div>
-            <h1 className="text-xl font-bold text-white tracking-tight">Operations & Dispatch</h1>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-xl font-bold text-white tracking-tight">Operations & Dispatch</h1>
+              <ProvenanceBadge sourceType="measured" label="Municipal Statutory Queue" />
+            </div>
             <p className="text-xs text-slate-400 mt-0.5">
               {city} Municipal Loop · {authUser ? `${authUser.name} (${authUser.role})` : "Read-only — Sign in for decree & dispatch actions"}
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             {(
               [
                 { id: "queue", label: "Action Queue", icon: Shield },
                 { id: "dispatch", label: "Field Dispatch", icon: Truck },
                 ...(isCommissioner ? [{ id: "committee" as const, label: "AI Committee", icon: Bot }] : []),
+                ...(isCommissioner ? [{ id: "audit" as const, label: "Audit Trail", icon: Lock }] : []),
               ] as const
             ).map((item) => {
               const Icon = item.icon;
@@ -294,6 +494,20 @@ export default function OperationsPage() {
                           Dispatch Crew
                         </button>
                       )}
+                      {(act.status === "dispatched" || act.status === "deployed") && (
+                        <button
+                          onClick={() => {
+                            setEvidenceAction(act);
+                            setEvNotes("");
+                            setEvPhotoUrl(undefined);
+                            setEvSeverity("high");
+                          }}
+                          className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-xs font-medium cursor-pointer"
+                        >
+                          <Camera className="w-3.5 h-3.5" />
+                          <span>Submit Evidence</span>
+                        </button>
+                      )}
                       {act.status !== "resolved" && (
                         <button
                           onClick={() => handleActionStatus(act.id, "resolved")}
@@ -314,6 +528,16 @@ export default function OperationsPage() {
                           <span>Broadcast</span>
                         </button>
                       )}
+                      <a
+                        href={`${API_BASE}/api/enforcement/${act.id}/notice/export`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 text-xs cursor-pointer"
+                        title="Open printable Section 31A Show-Cause Notice"
+                      >
+                        <FileText className="w-3.5 h-3.5" />
+                        <span>Notice</span>
+                      </a>
                     </div>
                   </div>
                 ))}
@@ -395,6 +619,79 @@ export default function OperationsPage() {
             </p>
           </div>
         )}
+
+        {/* TAB 4: IMMUTABLE AUDIT TRAIL */}
+        {tab === "audit" && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <h2 className="text-base font-bold text-white">Tamper-Evident Audit Trail</h2>
+                {auditData && (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-medium border ${
+                      auditData.chain_verified
+                        ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                        : "bg-red-500/15 text-red-400 border-red-500/30"
+                    }`}
+                  >
+                    {auditData.chain_verified ? "SHA-256 Chain Verified" : "Chain Mismatch"}
+                  </span>
+                )}
+              </div>
+              <button
+                onClick={loadAudit}
+                disabled={auditLoading}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-slate-300 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${auditLoading ? "animate-spin" : ""}`} />
+                <span>Refresh</span>
+              </button>
+            </div>
+
+            {auditLoading ? (
+              <div className="py-12 text-center text-xs text-slate-500">Loading audit events...</div>
+            ) : !auditData || auditData.events.length === 0 ? (
+              <div className="py-12 text-center text-xs text-slate-500 border border-white/10 rounded-xl">
+                No audit events recorded yet for {city}.
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-xl border border-white/10">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-white/[0.03] text-slate-400 border-b border-white/10">
+                    <tr>
+                      <th className="px-3 py-2.5">Time (UTC)</th>
+                      <th className="px-3 py-2.5">Actor</th>
+                      <th className="px-3 py-2.5">Action</th>
+                      <th className="px-3 py-2.5">Entity</th>
+                      <th className="px-3 py-2.5">Digest</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/5">
+                    {auditData.events.map((ev) => (
+                      <tr key={ev.id} className="hover:bg-white/[0.02]">
+                        <td className="px-3 py-2 font-mono text-[11px] text-slate-400 whitespace-nowrap">
+                          {ev.created_at.slice(0, 19).replace("T", " ")}
+                        </td>
+                        <td className="px-3 py-2 text-slate-200">
+                          {ev.actor_username}{" "}
+                          <span className="text-[10px] text-orange-400 uppercase">({ev.actor_role})</span>
+                        </td>
+                        <td className="px-3 py-2 font-mono text-slate-300">{ev.action}</td>
+                        <td className="px-3 py-2 font-mono text-slate-400">
+                          {ev.entity_type}
+                          {ev.entity_id ? ` #${ev.entity_id}` : ""}
+                        </td>
+                        <td className="px-3 py-2 font-mono text-[11px] text-emerald-400">
+                          {ev.event_hash.slice(0, 12)}…
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       <AgentCommitteeModal
@@ -419,6 +716,97 @@ export default function OperationsPage() {
             loadQueue();
           }}
         />
+      )}
+      {evidenceAction && (
+        <div className="fixed inset-0 z-[10002] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <form
+            onSubmit={handleSubmitEvidence}
+            className="w-full max-w-md rounded-2xl bg-gray-950 border border-white/15 p-5 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-white">Field Inspector Evidence Capture</h3>
+                <p className="text-[11px] text-slate-400">
+                  {evidenceAction.ward_name} · Action #{evidenceAction.id}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEvidenceAction(null)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs text-slate-300 font-medium">Observed Severity</label>
+              <select
+                value={evSeverity}
+                onChange={(e) => setEvSeverity(e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/15 text-xs text-white"
+              >
+                <option value="low" className="bg-gray-950">Low</option>
+                <option value="medium" className="bg-gray-950">Medium</option>
+                <option value="high" className="bg-gray-950">High</option>
+                <option value="critical" className="bg-gray-950">Critical</option>
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs text-slate-300 font-medium">Inspection Notes</label>
+                <button
+                  type="button"
+                  onClick={handleCaptureGps}
+                  className="flex items-center gap-1 text-[11px] text-orange-400 hover:text-orange-300 cursor-pointer"
+                >
+                  <MapPin className="w-3 h-3" />
+                  <span>GPS Check-in</span>
+                </button>
+              </div>
+              <textarea
+                rows={3}
+                value={evNotes}
+                onChange={(e) => setEvNotes(e.target.value)}
+                placeholder="Record site observations, stack smoke, dust control status..."
+                className="w-full rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white placeholder:text-slate-500"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs text-slate-300 font-medium block">Site Photo Evidence</label>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) handleEvidencePhoto(file);
+                }}
+                className="block w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-white/15 file:bg-white/5 file:text-xs file:text-slate-200 hover:file:bg-white/10"
+              />
+              {evUploading && <p className="text-[11px] text-amber-400">Uploading photo...</p>}
+              {evPhotoUrl && <p className="text-[11px] text-emerald-400">Photo attached: {evPhotoUrl}</p>}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-white/10">
+              <button
+                type="button"
+                onClick={() => setEvidenceAction(null)}
+                className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs text-slate-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={evSubmitting || evUploading}
+                className="px-4 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {evSubmitting ? "Submitting..." : "Submit Field Evidence"}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
     </AppShell>
   );

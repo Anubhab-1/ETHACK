@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+from datetime import datetime, timezone
+from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
@@ -101,9 +103,20 @@ def get_live_aqi(city: str = Query("Kolkata"), db: Session = Depends(get_db)):
     reading_map = {r.station_id: r for r in latest_data}
     stations = db.query(Station).filter(Station.city == city, Station.active).all()
 
+    now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
     result = []
     for st in stations:
         reading = reading_map.get(st.id)
+        freshness_mins: Optional[int] = None
+        is_stale = False
+        if reading and reading.measured_at:
+            m_naive = (
+                reading.measured_at.replace(tzinfo=None)
+                if reading.measured_at.tzinfo
+                else reading.measured_at
+            )
+            freshness_mins = max(0, int((now_naive - m_naive).total_seconds() // 60))
+            is_stale = freshness_mins > 180
         result.append(
             LiveAQIPoint(
                 station_id=st.id,
@@ -117,6 +130,9 @@ def get_live_aqi(city: str = Query("Kolkata"), db: Session = Depends(get_db)):
                 pm25=reading.pm25 if reading else None,
                 pm10=reading.pm10 if reading else None,
                 measured_at=reading.measured_at if reading else None,
+                source_type="measured" if reading else "unavailable",
+                freshness_minutes=freshness_mins,
+                stale=is_stale,
             )
         )
     return result

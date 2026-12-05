@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 from app.api.auth import decode_access_token, require_role
 from app.config import get_settings
 from app.database import get_db
-from app.models import Attribution, EnforcementAction, Ward
+from app.models import Attribution, AuditEvent, EnforcementAction, Ward
+from app.services.audit import record_audit_event
 from app.schemas import (
     AttributionResponse,
     DecreeSignOffIn,
@@ -210,10 +211,29 @@ def approve_decree(
         alerts_confirmed=0,
         created_at=datetime.utcnow(),
         detected_at=datetime.utcnow(),
+        signed_by=_user.get("sub", "commissioner") if isinstance(_user, dict) else "commissioner",
+        signed_at=datetime.utcnow(),
+        statutory_basis="Air (Prevention and Control of Pollution) Act, 1981 — Section 31A",
     )
     db.add(new_action)
     db.commit()
     db.refresh(new_action)
+
+    record_audit_event(
+        db,
+        actor_username=_user.get("sub", "commissioner") if isinstance(_user, dict) else "commissioner",
+        actor_role=_user.get("role", "commissioner") if isinstance(_user, dict) else "commissioner",
+        action="enforcement.decree_approved",
+        entity_type="enforcement_action",
+        entity_id=new_action.id,
+        city=new_action.city,
+        details={
+            "ward_id": new_action.ward_id,
+            "target_type": new_action.target_type,
+            "priority_score": new_action.priority_score,
+        },
+        commit=True,
+    )
 
     # Formulate output with ward metadata
     out = EnforcementActionOut.model_validate(new_action)
@@ -303,6 +323,22 @@ def update_enforcement_status(
 
     db.commit()
     db.refresh(action)
+
+    record_audit_event(
+        db,
+        actor_username=_user.get("sub", "officer") if isinstance(_user, dict) else "officer",
+        actor_role=_user.get("role", "field_officer") if isinstance(_user, dict) else "field_officer",
+        action="enforcement.status_changed",
+        entity_type="enforcement_action",
+        entity_id=action.id,
+        city=action.city,
+        details={
+            "from": current_canonical,
+            "to": update.status,
+            "notes": update.notes,
+        },
+        commit=True,
+    )
     return {"id": action.id, "status": action.status, "updated": True}
 
 
@@ -577,11 +613,27 @@ def export_enforcement_notice(action_id: int, db: Session = Depends(get_db)):
 
     # Select appropriate legal act sections
     legal_provisions = (
-        "Section 21 of the Air Act, 1981 and CPCB Emission Standards 2009."
+        action.statutory_basis
+        or "Section 21 of the Air Act, 1981 and CPCB Emission Standards 2009."
     )
-
+    latest_audit = (
+        db.query(AuditEvent)
+        .filter(
+            AuditEvent.entity_type == "enforcement_action",
+            AuditEvent.entity_id == str(action.id),
+        )
+        .order_by(AuditEvent.id.desc())
+        .first()
+    )
+    audit_digest = latest_audit.event_hash[:16] if latest_audit else "UNRECORDED"
+    signed_label = action.signed_by or "Member Secretary"
     notice_date = action.created_at.strftime("%d %B %Y")
     ref_no = f"MNC/ENF/{action.created_at.strftime('%Y%m')}/{action.id:04d}"
+    signed_date_label = (
+        action.signed_at.strftime("%d %b %Y %H:%M UTC")
+        if action.signed_at
+        else notice_date
+    )
 
     # Check if there is high correlation (downwind) based on wind bearing (using weather details if available)
     from app.models import Weather
@@ -741,14 +793,14 @@ def export_enforcement_notice(action_id: int, db: Session = Depends(get_db)):
 
         <div class="signature-block">
             <br>
-            <strong>Member Secretary</strong><br>
+            <strong>{signed_label}</strong><br>
             Municipal Air Quality Enforcement Commission<br>
-            <em>State Environmental Protection Administration Division</em>
+            <em>State Environmental Protection Administration Division • Signed: {signed_date_label}</em>
         </div>
 
         <div class="footer-notes">
             This is a computer-generated statutory instrument issued via the AETHER Municipal Control Center.<br>
-            To verify the authenticity of this order, reference Case ID: SCN-{action_id:04d}-{action.ward_id:02d}.
+            To verify the authenticity of this order, reference Case ID: SCN-{action_id:04d}-{action.ward_id:02d} • Audit Digest: {audit_digest}
         </div>
     </body>
     </html>

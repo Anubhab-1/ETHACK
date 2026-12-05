@@ -116,4 +116,23 @@ export const enforcementApi = {
       intercept: number;
       points: { ward_name: string; ground_aqi: number; satellite_no2: number }[];
     }>(`/api/simulation/calibrate?city=${encodeURIComponent(city)}`),
+
+  auditEvents: (city?: string, limit = 50) =>
+    apiFetch<{
+      count: number;
+      chain_verified: boolean;
+      events: Array<{
+        id: number;
+        actor_username: string;
+        actor_role: string;
+        action: string;
+        entity_type: string;
+        entity_id: string | null;
+        city: string | null;
+        details: Record<string, unknown> | null;
+        prev_hash: string | null;
+        event_hash: string;
+        created_at: string;
+      }>;
+    }>(`/api/audit?limit=${limit}${city ? `&city=${encodeURIComponent(city)}` : ""}`),
 };

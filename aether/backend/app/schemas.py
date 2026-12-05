@@ -60,6 +60,9 @@ class LiveAQIPoint(BaseModel):
     pm10: Optional[float] = None
     no2: Optional[float] = None
     measured_at: Optional[datetime] = None
+    source_type: str = "measured"
+    freshness_minutes: Optional[int] = None
+    stale: bool = False
 
 
 class HeatmapPoint(BaseModel):
@@ -156,6 +159,9 @@ class EnforcementActionOut(BaseModel):
     evidence_notes: Optional[str] = None
     evidence_photo_url: Optional[str] = None
     evidence_severity: Optional[str] = None
+    signed_by: Optional[str] = None
+    signed_at: Optional[datetime] = None
+    statutory_basis: Optional[str] = None
 
     model_config = {"from_attributes": True}
 

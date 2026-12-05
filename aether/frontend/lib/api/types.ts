@@ -10,6 +10,9 @@ export interface LiveAQIPoint {
   pm25: number | null;
   pm10: number | null;
   measured_at: string | null;
+  source_type?: "measured" | "interpolated" | "modelled" | "unavailable";
+  freshness_minutes?: number | null;
+  stale?: boolean;
 }
 
 export interface HeatmapPoint {
@@ -53,6 +56,7 @@ export interface ForecastPoint {
   temp_c?: number | null;
   wind_speed?: number | null;
   method?: string;
+  data_completeness?: number;
 }
 
 export interface ForecastResponse {
@@ -62,6 +66,13 @@ export interface ForecastResponse {
   lat: number;
   lon: number;
   current_aqi: number;
+  data_completeness?: number;
+  provenance?: {
+    source_type: "measured" | "interpolated" | "modelled" | "unavailable";
+    source_label: string;
+    data_completeness: number;
+    low_confidence: boolean;
+  };
   forecasts: ForecastPoint[];
   feature_attribution?: Record<string, number> | null;
 }

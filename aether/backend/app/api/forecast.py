@@ -53,6 +53,7 @@ def get_forecast(
     # Filter to requested horizon
     filtered = [f for f in forecasts if f["horizon_hours"] <= hours]
     completeness = filtered[0].get("data_completeness", 1.0) if filtered else 0.0
+    method = filtered[0].get("method", "XGBoost / Persistence") if filtered else "Unavailable"
 
     return {
         "ward_id": ward.id,
@@ -62,6 +63,12 @@ def get_forecast(
         "lon": lon,
         "current_aqi": current_aqi,
         "data_completeness": completeness,
+        "provenance": {
+            "source_type": "modelled",
+            "source_label": method,
+            "data_completeness": completeness,
+            "low_confidence": completeness < 0.7,
+        },
         "forecasts": filtered,
     }
 

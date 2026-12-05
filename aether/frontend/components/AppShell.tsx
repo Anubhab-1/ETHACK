@@ -27,6 +27,8 @@ import {
   LogIn,
   LogOut,
   ShieldCheck,
+  Sun,
+  Moon,
 } from "lucide-react";
 
 const NAV_SECTIONS: Array<{
@@ -95,6 +97,8 @@ interface SidebarContentProps {
   onOpenAuth: () => void;
   onLogout: () => void;
   isOfficerOrAbove: boolean;
+  theme: "dark" | "light";
+  onToggleTheme: () => void;
 }
 
 function SidebarContent({
@@ -113,6 +117,8 @@ function SidebarContent({
   onOpenAuth,
   onLogout,
   isOfficerOrAbove,
+  theme,
+  onToggleTheme,
 }: SidebarContentProps) {
   return (
     <div className="flex flex-col h-full">
@@ -270,7 +276,14 @@ function SidebarContent({
               {!online ? <WifiOff size={10} className="text-red-500" /> : <Wifi size={10} className={usingMock ? "text-amber-400" : "text-emerald-500"} />}
               {!online ? "Offline" : usingMock ? "Cached / Demo" : "Connected"}
             </span>
-            <span suppressHydrationWarning>{dateStr}</span>
+            <button
+              onClick={onToggleTheme}
+              className="flex items-center gap-1 px-1.5 py-0.5 rounded border border-white/10 hover:border-orange-500/40 text-slate-400 hover:text-orange-400 transition-colors cursor-pointer"
+              title={theme === "dark" ? "Switch to Light Operational Theme" : "Switch to Dark Control Room Theme"}
+            >
+              {theme === "dark" ? <Sun size={10} /> : <Moon size={10} />}
+              <span>{theme === "dark" ? "Light" : "Dark"}</span>
+            </button>
           </div>
         ) : (
           <div className="flex justify-center">
@@ -293,6 +306,22 @@ export function AppShell({ children, city: propCity, liveAQI }: AppShellProps) {
   const [usingMock, setUsingMock] = useState(false);
   const [fetchedAQI, setFetchedAQI] = useState<number | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+
+  useEffect(() => {
+    const saved = localStorage.getItem("aether_theme");
+    if (saved === "light" || saved === "dark") {
+      setTheme(saved);
+      document.documentElement.setAttribute("data-theme", saved);
+    }
+  }, []);
+
+  const toggleTheme = () => {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    localStorage.setItem("aether_theme", next);
+    document.documentElement.setAttribute("data-theme", next);
+  };
 
   useEffect(() => {
     const onOpenAuth = () => setAuthModalOpen(true);
@@ -402,6 +431,8 @@ export function AppShell({ children, city: propCity, liveAQI }: AppShellProps) {
           onOpenAuth={() => setAuthModalOpen(true)}
           onLogout={logoutUser}
           isOfficerOrAbove={isOfficerOrAbove}
+          theme={theme}
+          onToggleTheme={toggleTheme}
         />
         <button
           onClick={() => setCollapsed((current) => !current)}
@@ -432,6 +463,8 @@ export function AppShell({ children, city: propCity, liveAQI }: AppShellProps) {
               onOpenAuth={() => { setMobileOpen(false); setAuthModalOpen(true); }}
               onLogout={logoutUser}
               isOfficerOrAbove={isOfficerOrAbove}
+              theme={theme}
+              onToggleTheme={toggleTheme}
             />
             <button
               onClick={() => setMobileOpen(false)}

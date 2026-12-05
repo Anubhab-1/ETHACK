@@ -162,6 +162,9 @@ class EnforcementAction(Base):
     evidence_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     evidence_photo_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     evidence_severity: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    signed_by: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    signed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    statutory_basis: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
 
     # Compound index: accelerates city+status filter (most common query pattern)
     __table_args__ = (Index("ix_enforcement_city_status", "city", "status"),)
@@ -324,3 +327,23 @@ class NotificationLog(Base):
     sent_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     ward = relationship("Ward")
+
+
+class AuditEvent(Base):
+    """Append-only, hash-chained audit log for RTI and legal defensibility."""
+
+    __tablename__ = "audit_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    actor_username: Mapped[str] = mapped_column(String(120), index=True)
+    actor_role: Mapped[str] = mapped_column(String(50), index=True)
+    action: Mapped[str] = mapped_column(String(100), index=True)
+    entity_type: Mapped[str] = mapped_column(String(60), index=True)
+    entity_id: Mapped[Optional[str]] = mapped_column(
+        String(60), nullable=True, index=True
+    )
+    city: Mapped[Optional[str]] = mapped_column(String(100), nullable=True, index=True)
+    details_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    prev_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    event_hash: Mapped[str] = mapped_column(String(64), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now, index=True)

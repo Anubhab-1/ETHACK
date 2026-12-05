@@ -253,6 +253,7 @@ from app.api import (  # noqa: E402
     aqi,
     attribution,
     attribution_advanced,
+    audit,
     auth,
     causal_impact,
     citizen,
@@ -287,6 +288,7 @@ app.include_router(attribution_advanced.router, tags=["Attribution Advanced"])
 app.include_router(causal_impact.router, tags=["Causal Impact"])
 app.include_router(enforcement_advanced.router, tags=["Enforcement Advanced"])
 app.include_router(agents_advanced.router, tags=["Agents Advanced"])
+app.include_router(audit.router, tags=["Audit"])
 
 _UPLOADS_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads"

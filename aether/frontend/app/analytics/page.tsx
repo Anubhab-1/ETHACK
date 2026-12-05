@@ -7,6 +7,7 @@ import { api, ForecastPoint, HeatmapPoint } from "@/lib/api";
 import { ForecastChart } from "@/components/ForecastChart";
 import CausalImpactPanel from "@/components/CausalImpactPanel";
 import { SensorDiagnostics } from "@/components/SensorDiagnostics";
+import { ProvenanceBadge } from "@/components/ProvenanceBadge";
 import { getAQILevel } from "@/lib/aqi-colors";
 import { TrendingUp, BarChart2, Activity, Radio, RefreshCw } from "lucide-react";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from "recharts";
@@ -36,6 +37,8 @@ export default function AnalyticsPage() {
   const [wards, setWards] = useState<HeatmapPoint[]>([]);
   const [activeWardId, setActiveWardId] = useState<number>(selectedWardId || 1);
   const [forecasts, setForecasts] = useState<ForecastPoint[]>([]);
+  const [fcCompleteness, setFcCompleteness] = useState<number | null>(null);
+  const [fcMethod, setFcMethod] = useState<string | undefined>(undefined);
   const [currentAqi, setCurrentAqi] = useState<number>(150);
   const [fcLoading, setFcLoading] = useState(true);
 
@@ -70,7 +73,10 @@ export default function AnalyticsPage() {
     setCurrentAqi(ward.aqi);
     api.getBestForecast(ward.lat, ward.lon, city, 72)
       .then((res) => {
-        if (active) setForecasts(res.forecasts || []);
+        if (!active) return;
+        setForecasts(res.forecasts || []);
+        setFcCompleteness(res.provenance?.data_completeness ?? res.data_completeness ?? res.forecasts?.[0]?.data_completeness ?? null);
+        setFcMethod(res.provenance?.source_label ?? res.forecasts?.[0]?.method);
       })
       .catch(() => {})
       .finally(() => {
@@ -176,10 +182,17 @@ export default function AnalyticsPage() {
                 </select>
               </div>
               {activeWardObj && (
-                <div className="text-xs font-mono text-slate-400">
-                  Live Baseline:{" "}
-                  <span className="font-bold" style={{ color: getAQILevel(activeWardObj.aqi).color }}>
-                    {Math.round(activeWardObj.aqi)} ({getAQILevel(activeWardObj.aqi).label})
+                <div className="flex flex-wrap items-center gap-2.5 text-xs font-mono text-slate-400">
+                  <ProvenanceBadge
+                    sourceType="modelled"
+                    label={fcMethod || "XGBoost Forecast"}
+                    completeness={fcCompleteness}
+                  />
+                  <span>
+                    Live Baseline:{" "}
+                    <span className="font-bold" style={{ color: getAQILevel(activeWardObj.aqi).color }}>
+                      {Math.round(activeWardObj.aqi)} ({getAQILevel(activeWardObj.aqi).label})
+                    </span>
                   </span>
                 </div>
               )}

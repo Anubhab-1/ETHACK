@@ -254,6 +254,21 @@ def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)):
 
     clear_failed_logins(client_ip)
     token = create_access_token(user.email, user.role, user.name)
+    try:
+        from app.services.audit import record_audit_event
+
+        record_audit_event(
+            db,
+            actor_username=user.email,
+            actor_role=user.role,
+            action="auth.login",
+            entity_type="user",
+            entity_id=user.id,
+            details={"client_ip": client_ip},
+            commit=True,
+        )
+    except Exception:
+        pass
     return TokenResponse(
         access_token=token,
         role=user.role,
@@ -299,7 +314,7 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/auth/logout")
-def logout(authorization: Optional[str] = Header(None)):
+def logout(authorization: Optional[str] = Header(None), db: Session = Depends(get_db)):
     """Revoke the current Bearer token by adding its jti to the deny-list until expiry."""
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(
@@ -312,6 +327,20 @@ def logout(authorization: Optional[str] = Header(None)):
     exp = int(payload.get("exp", 0))
     ttl = max(1, exp - int(datetime.now(timezone.utc).timestamp()))
     revoke_jti(jti, ttl)
+    try:
+        from app.services.audit import record_audit_event
+
+        record_audit_event(
+            db,
+            actor_username=str(payload.get("sub", "unknown")),
+            actor_role=str(payload.get("role", "unknown")),
+            action="auth.logout",
+            entity_type="session",
+            entity_id=jti,
+            commit=True,
+        )
+    except Exception:
+        pass
     return {"status": "logged_out"}
 
 

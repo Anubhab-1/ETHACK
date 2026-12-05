@@ -5,11 +5,12 @@
  * ward choropleth, and interactive side panel.
  */
 
-import { useEffect, useState, useCallback } from "react";
-import { MapContainer, TileLayer, CircleMarker, Popup, Tooltip, useMap, Polyline, ZoomControl } from "react-leaflet";
+import { useEffect, useState, useCallback, useMemo } from "react";
+import { MapContainer, TileLayer, CircleMarker, Polygon, Popup, Tooltip, useMap, Polyline } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import { api, FirmsHotspot, LiveAQIPoint, HeatmapPoint, WardDetail } from "@/lib/api";
 import { getAQIColor } from "@/lib/aqi-colors";
+import { buildWardPolygons } from "@/lib/wardPolygons";
 import { WindOverlay } from "./WindOverlay";
 import { PlumeOverlay } from "./PlumeOverlay";
 import { MitigationRouting } from "./MitigationRouting";
@@ -68,7 +69,8 @@ function ResizeMap() {
     const container = map.getContainer();
     if (observer && container) observer.observe(container);
     safeInvalidate();
-    return () => {
+
+  return () => {
       window.removeEventListener("resize", safeInvalidate);
       observer?.disconnect();
     };
@@ -113,7 +115,8 @@ export function AetherMap({
         }
       })
       .catch(() => {});
-    return () => { active = false; };
+
+  return () => { active = false; };
   }, [city, showHotspots]);
 
   const cartoApiKey = process.env.NEXT_PUBLIC_CARTO_API_KEY;
@@ -124,6 +127,8 @@ export function AetherMap({
     ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
     : '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
+  const wardPolygons = useMemo(() => buildWardPolygons(heatmapData), [heatmapData]);
+
   return (
     <div className="relative h-full w-full">
     <MapContainer
@@ -133,7 +138,6 @@ export function AetherMap({
       className="rounded-none"
       zoomControl={false}
     >
-      <ZoomControl position="topright" />
       {/* Dark Basemap Tiles: uses CARTO if NEXT_PUBLIC_CARTO_API_KEY set, else dark-filtered OSM without API key */}
       <TileLayer
         url={tileUrl}
@@ -145,34 +149,33 @@ export function AetherMap({
       <FlyToCity city={city} />
       <ResizeMap />
 
-      {/* Ward Choropleth Layer */}
-      {heatmapData
-        .filter((w) => Number.isFinite(w.lat) && Number.isFinite(w.lon))
-        .map((ward) => (
-        <CircleMarker
+      {/* Ward Choropleth Polygons */}
+      {wardPolygons
+        .filter(({ polygon }) => polygon.length >= 3)
+        .map(({ ward, polygon }) => (
+        <Polygon
           key={`ward-${ward.ward_id}`}
-          center={[ward.lat, ward.lon]}
-          radius={16}
+          positions={polygon}
           pathOptions={{
             fillColor: getAQIColor(ward.aqi),
-            fillOpacity: ward.ward_id === selectedWardId ? 0.55 : 0.35,
-            color: ward.ward_id === selectedWardId ? "#ffffff" : getAQIColor(ward.aqi),
-            weight: ward.ward_id === selectedWardId ? 3 : 1,
-            opacity: ward.ward_id === selectedWardId ? 1 : 0.6,
+            fillOpacity: ward.ward_id === selectedWardId ? 0.55 : 0.3,
+            color: ward.ward_id === selectedWardId ? "#ffffff" : "rgba(255,255,255,0.22)",
+            weight: ward.ward_id === selectedWardId ? 2.5 : 1,
+            opacity: ward.ward_id === selectedWardId ? 1 : 0.7,
           }}
           eventHandlers={{
             click: () => onWardClick?.(ward.ward_id),
           }}
         >
-          <Tooltip direction="top" offset={[0, -8]} opacity={0.95}>
+          <Tooltip direction="top" sticky opacity={0.95}>
             <div className="text-xs font-medium">
-              <span className="font-bold">{ward.ward_name}</span> ·{" "}
+              <span className="font-bold">{ward.ward_name}</span> (Ward #{ward.ward_no}) ·{" "}
               <span style={{ color: getAQIColor(ward.aqi) }} className="font-mono font-bold">
                 AQI {Math.round(ward.aqi)}
               </span>
             </div>
           </Tooltip>
-        </CircleMarker>
+        </Polygon>
       ))}
 
       {/* Station Markers */}
@@ -279,7 +282,8 @@ export function AetherMap({
         const opacity = Math.min(0.65, Math.max(0.08, gridPoint.value / 4.0));
         // High-pollution centers get deep red, mid gets bright orange, low gets soft yellow
         const color = gridPoint.value > 2.5 ? "#ef4444" : gridPoint.value > 1.4 ? "#f97316" : "#eab308";
-        return (
+
+  return (
           <CircleMarker
             key={`sat-${idx}`}
             center={[gridPoint.lat, gridPoint.lon]}
