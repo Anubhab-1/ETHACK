@@ -143,7 +143,14 @@ def test_diagnostics_self_healing_recalibration(client, db):
     assert alert["data_quality_score"] == 70.0
 
     # Step 2: Trigger Recalibration Action
-    action_resp = client.post("/api/aqi/diagnostics/recalibrate", json={"station_id": station.id})
+    from app.api.auth import create_access_token
+
+    tok = create_access_token("officer@aether.cv", "field_officer", "Officer")
+    action_resp = client.post(
+        "/api/aqi/diagnostics/recalibrate",
+        json={"station_id": station.id},
+        headers={"Authorization": f"Bearer {tok}"},
+    )
     assert action_resp.status_code == 200
     assert action_resp.json()["status"] == "success"
 
@@ -185,7 +192,14 @@ def test_diagnostics_tech_dispatch(client, db):
     assert "delay" in alert["issue"].lower()
 
     # Step 2: Dispatch Tech Crew
-    action_resp = client.post("/api/aqi/diagnostics/dispatch", json={"station_id": station.id})
+    from app.api.auth import create_access_token
+
+    tok = create_access_token("officer@aether.cv", "field_officer", "Officer")
+    action_resp = client.post(
+        "/api/aqi/diagnostics/dispatch",
+        json={"station_id": station.id},
+        headers={"Authorization": f"Bearer {tok}"},
+    )
     assert action_resp.status_code == 200
     assert action_resp.json()["status"] == "success"
 

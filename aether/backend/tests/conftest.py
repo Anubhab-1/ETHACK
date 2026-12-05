@@ -2,6 +2,10 @@
 AETHER test fixtures — in-memory SQLite database with seeded test data.
 """
 from __future__ import annotations
+import os
+
+os.environ.setdefault("APP_ENV", "testing")
+
 import pytest
 from datetime import datetime, timezone
 from sqlalchemy import create_engine

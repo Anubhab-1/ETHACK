@@ -4,13 +4,24 @@ import os
 from functools import lru_cache
 
 from dotenv import load_dotenv
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings
 
-# Forcibly load local .env variables to override any system-wide environment variables
-env_path = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env"
-)
-load_dotenv(env_path, override=True)
+# Only load .env in non-production environments, without overriding system env vars
+if os.environ.get("APP_ENV", "development").lower() != "production":
+    env_path = os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env"
+    )
+    load_dotenv(env_path, override=False)
+
+_KNOWN_DEV_SECRETS = {
+    "supersecretkey",
+    "aether-dev-secret-change-in-prod",
+    "changeme",
+    "your_openai_api_key_here",
+    "your_cpcb_api_key_here",
+    "your_waqi_token_here",
+}
 
 
 class Settings(BaseSettings):
@@ -31,8 +42,12 @@ class Settings(BaseSettings):
     twilio_from_number: str = ""
     twilio_to_number: str = ""
 
-    # Admin security key — set ADMIN_KEY env var on Render
-    admin_key: str = "supersecretkey"
+    # Admin & JWT secrets — must come from environment variables
+    admin_key: str = ""
+    jwt_secret: str = Field(
+        default="",
+        validation_alias=AliasChoices("AETHER_JWT_SECRET", "JWT_SECRET", "jwt_secret"),
+    )
 
     # CPCB API (legacy — superseded by WAQI)
     cpcb_resource_id: str = "3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69"
@@ -69,6 +84,23 @@ class Settings(BaseSettings):
             val = getattr(self, placeholder_field, "")
             if val and ("your_" in val or val in ("YOUR_TOKEN", "changeme")):
                 setattr(self, placeholder_field, "")
+
+    @model_validator(mode="after")
+    def validate_production_secrets(self) -> "Settings":
+        if (self.app_env or "").lower() == "production":
+            jwt_val = self.jwt_secret or os.environ.get("AETHER_JWT_SECRET", "")
+            checks = {
+                "admin_key": self.admin_key,
+                "openai_api_key": self.openai_api_key,
+                "AETHER_JWT_SECRET": jwt_val,
+                "redis_url": self.redis_url,
+            }
+            for name, val in checks.items():
+                if not val or val.strip() in _KNOWN_DEV_SECRETS:
+                    raise ValueError(
+                        f"Production startup blocked: '{name}' is missing or set to an insecure dev default."
+                    )
+        return self
 
 
 @lru_cache()

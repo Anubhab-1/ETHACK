@@ -182,7 +182,13 @@ class TestAgentsEndpoints:
         assert resp.status_code == 404
 
     def test_advanced_deliberation(self, client):
-        resp = client.post("/api/agents-advanced/deliberate/1")
+        from app.api.auth import create_access_token
+
+        tok = create_access_token("comm@aether.cv", "commissioner", "Commissioner")
+        resp = client.post(
+            "/api/agents-advanced/deliberate/1",
+            headers={"Authorization": f"Bearer {tok}"},
+        )
         assert resp.status_code == 200
         data = resp.json()
         assert data["ward_id"] == "1"

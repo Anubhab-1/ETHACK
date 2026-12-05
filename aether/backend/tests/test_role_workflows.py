@@ -2,8 +2,14 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 
+from app.api.auth import create_access_token
 from app.models import EnforcementAction, Ward
 from app.main import app
+
+
+def _auth_headers(role: str = "commissioner"):
+    token = create_access_token(f"{role}@aether.cv", role, role.title())
+    return {"Authorization": f"Bearer {token}"}
 
 def test_approve_decree(client, seeded_db):
     # Retrieve the seeded ward from conftest
@@ -18,7 +24,7 @@ def test_approve_decree(client, seeded_db):
         "target_type": "Industrial Restriction",
         "priority_score": 85.0
     }
-    response = client.post("/api/enforcement/approve-decree", json=payload)
+    response = client.post("/api/enforcement/approve-decree", json=payload, headers=_auth_headers("commissioner"))
     assert response.status_code == 200
     data = response.json()
     assert data["ward_id"] == ward.id
@@ -50,7 +56,7 @@ def test_update_action_evidence(client, seeded_db):
     seeded_db.refresh(action)
 
     # Move status to dispatched
-    res1 = client.post(f"/api/enforcement/{action.id}/action", json={"status": "dispatched"})
+    res1 = client.post(f"/api/enforcement/{action.id}/action", json={"status": "dispatched"}, headers=_auth_headers("field_officer"))
     assert res1.status_code == 200
 
     # Submit evidence and transition status to evidence_collected
@@ -60,7 +66,7 @@ def test_update_action_evidence(client, seeded_db):
         "severity": "critical",
         "photo_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAUA"
     }
-    response = client.post(f"/api/enforcement/{action.id}/action", json=payload)
+    response = client.post(f"/api/enforcement/{action.id}/action", json=payload, headers=_auth_headers("field_officer"))
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "evidence_collected"

@@ -1,6 +1,4 @@
-"""AETHER — Attribution and Enforcement endpoints v2.0.
-Includes PMF/NMF source apportionment with 95% CI (Phase 2 National Upgrade).
-"""
+"""AETHER — Attribution and Enforcement endpoints v2.0 (canonical PMF uncertainty endpoint is in attribution_advanced.py)."""
 
 from __future__ import annotations
 
@@ -321,7 +319,7 @@ def _verify_admin_or_commissioner(
             )
         return
     settings = get_settings()
-    if x_admin_key and x_admin_key == settings.admin_key:
+    if settings.admin_key and x_admin_key and x_admin_key == settings.admin_key:
         return
     raise HTTPException(status_code=403, detail="Forbidden: Commissioner token or X-Admin-Key required")
 

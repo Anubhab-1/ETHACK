@@ -25,3 +25,4 @@ ortools==9.10.4067
 psycopg2-binary==2.9.9
 # Monitoring & Error Tracking
 sentry-sdk[fastapi]==2.5.1
+PyJWT==2.8.0

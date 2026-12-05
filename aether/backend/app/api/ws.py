@@ -7,11 +7,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
+from typing import Optional
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 from sqlalchemy import func
 
 from app.api.aqi import aqi_to_category
+from app.api.auth import decode_access_token
 from app.database import SessionLocal
 from app.models import Reading, Station
 
@@ -20,11 +23,32 @@ router = APIRouter()
 
 
 @router.websocket("/ws/live")
-async def websocket_live_aqi(websocket: WebSocket, city: str = "Kolkata"):
+async def websocket_live_aqi(
+    websocket: WebSocket,
+    city: str = "Kolkata",
+    token: Optional[str] = None,
+):
     """
     WebSocket endpoint for real-time AQI telemetry updates.
-    Periodically queries and pushes latest CPCB station readings to the client.
+    Authenticates Bearer token (Authorization header or ?token= query param) before accepting.
     """
+    auth_header = websocket.headers.get("authorization", "")
+    raw_token = (
+        auth_header.split(" ", 1)[1].strip()
+        if auth_header.lower().startswith("bearer ")
+        else (token or "").strip()
+    )
+    auth_bypass = os.environ.get("AETHER_AUTH_REQUIRED", "true").lower() == "false"
+    if raw_token:
+        try:
+            decode_access_token(raw_token)
+        except Exception:
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
+    elif not auth_bypass:
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
     await websocket.accept()
     subscribed_city = city
     logger.info(f"🔌 WebSocket subscriber connected: city={subscribed_city}")
