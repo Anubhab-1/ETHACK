@@ -54,6 +54,53 @@ def aqi_to_category(aqi: Optional[float]) -> str:
     return "Severe"
 
 
+_AQI_BREAKPOINTS = {
+    "pm25": [
+        (0, 30, 0, 50),
+        (31, 60, 51, 100),
+        (61, 90, 101, 200),
+        (91, 120, 201, 300),
+        (121, 250, 301, 400),
+        (251, 500, 401, 500),
+    ],
+    "pm10": [
+        (0, 50, 0, 50),
+        (51, 100, 51, 100),
+        (101, 250, 101, 200),
+        (251, 350, 201, 300),
+        (351, 430, 301, 400),
+        (431, 600, 401, 500),
+    ],
+}
+
+
+def compute_sub_index(concentration: float, pollutant: str) -> Optional[float]:
+    """Compute Indian AQI sub-index for a pollutant."""
+    if pollutant not in _AQI_BREAKPOINTS:
+        return None
+    for c_lo, c_hi, i_lo, i_hi in _AQI_BREAKPOINTS[pollutant]:
+        if c_lo <= concentration <= c_hi:
+            return i_lo + (i_hi - i_lo) * (concentration - c_lo) / (c_hi - c_lo)
+    return 500.0
+
+
+def compute_aqi(pm25: Optional[float], pm10: Optional[float]) -> tuple[Optional[float], Optional[str]]:
+    """Compute overall AQI as max of PM2.5 / PM10 sub-indices."""
+    sub_indices = []
+    if pm25 is not None:
+        si = compute_sub_index(pm25, "pm25")
+        if si is not None:
+            sub_indices.append(si)
+    if pm10 is not None:
+        si = compute_sub_index(pm10, "pm10")
+        if si is not None:
+            sub_indices.append(si)
+    if not sub_indices:
+        return None, None
+    aqi = max(sub_indices)
+    return round(aqi, 1), aqi_to_category(aqi)
+
+
 def idw_interpolate(
     target_lat: float,
     target_lon: float,

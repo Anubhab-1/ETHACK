@@ -1,3 +1,4 @@
+# ASPIRATIONAL / EXPERIMENTAL: Active Knowledge Graph uses in-memory NetworkX (see app/services/knowledge_graph.py)
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -38,3 +39,4 @@ spec:
       targetPort: 7687
   selector:
     app: neo4j
+

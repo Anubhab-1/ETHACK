@@ -1,4 +1,4 @@
-"""AETHER — Forecast endpoint."""
+"""AETHER — Forecast endpoint (XGBoost baseline; canonical ST-GCN endpoint is in forecast_advanced.py)."""
 
 from __future__ import annotations
 
@@ -52,6 +52,7 @@ def get_forecast(
 
     # Filter to requested horizon
     filtered = [f for f in forecasts if f["horizon_hours"] <= hours]
+    completeness = filtered[0].get("data_completeness", 1.0) if filtered else 0.0
 
     return {
         "ward_id": ward.id,
@@ -60,6 +61,7 @@ def get_forecast(
         "lat": lat,
         "lon": lon,
         "current_aqi": current_aqi,
+        "data_completeness": completeness,
         "forecasts": filtered,
     }
 

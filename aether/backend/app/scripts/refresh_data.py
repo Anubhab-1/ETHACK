@@ -32,20 +32,9 @@ def refresh_all(db: Session):
             LAST_REFRESH_STATUS[city] = waqi_result
 
             if waqi_result["status"] != "ok":
-                # WAQI failed (likely no token) — fall back to legacy CPCB fetcher
                 logger.warning(
-                    f"WAQI unavailable for {city} ({waqi_result.get('reason')}). "
-                    "Falling back to legacy CPCB fetcher."
+                    f"WAQI unavailable for {city} ({waqi_result.get('reason')})."
                 )
-                from app.services.fetch_cpcb import fetch_live_cpcb, upsert_readings
-
-                stations = (
-                    db.query(Station).filter(Station.city == city, Station.active).all()
-                )
-                station_map = {s.station_code: s for s in stations}
-                if station_map:
-                    records = fetch_live_cpcb(city=city, db=db)
-                    upsert_readings(records, station_map, db)
 
             # ── Verification: OpenAQ/Municipal verification baseline ───────
             try:

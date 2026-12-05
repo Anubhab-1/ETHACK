@@ -72,17 +72,7 @@ def ensure_readings_exist(city: str, db: Session):
             if waqi_res and waqi_res.get("status") == "ok":
                 log.info(f"Synchronous live WAQI data fetch for {city} complete.")
                 return
-
-            # If WAQI is not configured or failed, fall back to legacy CPCB
-            log.info(
-                "WAQI not configured or failed. Falling back to legacy CPCB fetcher."
-            )
-            from app.services.fetch_cpcb import fetch_live_cpcb, upsert_readings
-
-            station_map = {s.station_code: s for s in stations}
-            records = fetch_live_cpcb(city=city, db=db)
-            upsert_readings(records, station_map, db)
-            log.info(f"Synchronous live CPCB data fetch for {city} complete.")
+            log.warning(f"WAQI unavailable for {city}: {waqi_res}")
         except Exception as e:
             log.error(f"Synchronous live fetch failed for {city}: {e}")
 

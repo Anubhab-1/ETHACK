@@ -1,5 +1,5 @@
 """
-AETHER — Hierarchical Multi-Agent Intelligence Engine v2.0
+AETHER — Hierarchical Multi-Agent Intelligence Engine v2.0 (canonical 5-agent committee is in agents_advanced.py).
 National Upgrade: 5 specialist agents with real tool use + constitutional deliberation.
 
 Architecture:

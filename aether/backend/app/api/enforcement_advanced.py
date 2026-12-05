@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Ward
-from app.services.risk_scoring import (
+from app.services.risk_scorer import (
     PredictiveRiskScorer,
     generate_mock_sources_data,
     generate_source_features,

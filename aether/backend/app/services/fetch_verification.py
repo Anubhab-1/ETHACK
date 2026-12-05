@@ -103,7 +103,7 @@ def fetch_and_store_verification(city: str, db: Session) -> dict:
             source_name = openaq_data["source"]
             measured_at = openaq_data["measured_at"]
             # Compute estimated AQI from OpenAQ readings
-            from app.services.fetch_cpcb import compute_aqi
+            from app.utils.aqi_utils import compute_aqi
 
             aqi, _ = compute_aqi(pm25, pm10)
         else:
