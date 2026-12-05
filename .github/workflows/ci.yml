@@ -37,13 +37,34 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest
+          pip install pytest ruff mypy
+      - name: Ruff lint check
+        working-directory: aether/backend
+        run: ruff check app tests
+      - name: Mypy type check
+        working-directory: aether/backend
+        run: mypy app --ignore-missing-imports
       - name: Run Alembic migrations against PostgreSQL
         working-directory: aether/backend
         run: alembic upgrade head
       - name: Run pytest suite
         working-directory: aether/backend
-        run: pytest -q
+        run: python -m pytest -q
+
+  container-security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build backend Docker image
+        run: docker build -t aether-backend:ci -f aether/backend/Dockerfile aether/backend
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: aether-backend:ci
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: CRITICAL,HIGH
 
   frontend:
     runs-on: ubuntu-latest

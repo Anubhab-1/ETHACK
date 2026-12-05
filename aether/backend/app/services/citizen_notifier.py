@@ -5,6 +5,7 @@ Dispatches hyperlocal SMS warnings when ward air quality crosses user-defined sa
 
 from __future__ import annotations
 
+import hashlib
 import logging
 
 from sqlalchemy.orm import Session
@@ -78,9 +79,10 @@ def evaluate_citizen_alerts(db: Session, city: str):
                 f"Current AQI: {ward_aqi:.1f} ({category})\n"
                 f"Recommendation: Health risk is elevated. Please stay indoors, close windows, and wear an N95 mask outside."
             )
-            recipient = sub.phone_number or sub.email or "Simulated User"
+            recipient = sub.phone_number or sub.email or "anonymous"
+            recipient_masked = hashlib.sha256(recipient.encode("utf-8")).hexdigest()[:10]
             logger.info(
-                f"🚨 Dispatched alert to {recipient} in {sub.language} for Ward {ward.name}"
+                f"🚨 Dispatched alert to subscriber#{recipient_masked} in {sub.language} for Ward {ward.name}"
             )
 
             # Send notification (SMS)
