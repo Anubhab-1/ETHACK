@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useRef, useState } from "react";
-import { motion, MotionConfig } from "framer-motion";
+import React, { useEffect, useRef, useState } from "react";
+import { motion, MotionConfig, useReducedMotion } from "framer-motion";
 
 export function PageTransition({
   children,
@@ -13,14 +13,86 @@ export function PageTransition({
   return (
     <MotionConfig reducedMotion="user">
       <motion.div
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.18, ease: "easeOut" }}
         className={className}
       >
         {children}
       </motion.div>
     </MotionConfig>
+  );
+}
+
+export function AnimatedNumber({ value }: { value: number }) {
+  const prefersReduced = useReducedMotion();
+  const [display, setDisplay] = useState(value);
+  const prevRef = useRef(value);
+
+  useEffect(() => {
+    const start = prevRef.current;
+    prevRef.current = value;
+    if (prefersReduced || start === value) {
+      setDisplay(value);
+      return;
+    }
+    const duration = 420;
+    const t0 = performance.now();
+    let raf = 0;
+    const tick = (now: number) => {
+      const p = Math.min(1, (now - t0) / duration);
+      const eased = 1 - Math.pow(1 - p, 3);
+      setDisplay(Math.round(start + (value - start) * eased));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [value, prefersReduced]);
+
+  return <>{display}</>;
+}
+
+export function StaggerContainer({
+  children,
+  className = "",
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
+  const prefersReduced = useReducedMotion();
+  return (
+    <motion.div
+      initial={prefersReduced ? false : "hidden"}
+      animate="visible"
+      variants={{
+        hidden: {},
+        visible: { transition: { staggerChildren: prefersReduced ? 0 : 0.04 } },
+      }}
+      className={className}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+export function StaggerItem({
+  children,
+  className = "",
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
+  const prefersReduced = useReducedMotion();
+  return (
+    <motion.div
+      variants={{
+        hidden: prefersReduced ? { opacity: 1, y: 0 } : { opacity: 0, y: 8 },
+        visible: { opacity: 1, y: 0, transition: { duration: prefersReduced ? 0 : 0.22, ease: "easeOut" } },
+      }}
+      className={className}
+    >
+      {children}
+    </motion.div>
   );
 }
 
@@ -64,6 +136,99 @@ export function MotionCard({
       className={`surface-card rounded-2xl ${className}`}
     >
       {children}
+    </motion.div>
+  );
+}
+
+export function SpotlightCard({
+  children,
+  className = "",
+  delay = 0,
+}: {
+  children: React.ReactNode;
+  className?: string;
+  delay?: number;
+}) {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [tilt, setTilt] = useState({ rx: 0, ry: 0 });
+  const [spot, setSpot] = useState({ x: 50, y: 50, active: false });
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!cardRef.current || e.pointerType === "touch") return;
+    const rect = cardRef.current.getBoundingClientRect();
+    const px = ((e.clientX - rect.left) / rect.width) * 100;
+    const py = ((e.clientY - rect.top) / rect.height) * 100;
+    const nx = (e.clientX - rect.left) / rect.width - 0.5;
+    const ny = (e.clientY - rect.top) / rect.height - 0.5;
+    setTilt({ rx: -ny * 6, ry: nx * 6 });
+    setSpot({ x: px, y: py, active: true });
+  };
+
+  const handleLeave = () => {
+    setTilt({ rx: 0, ry: 0 });
+    setSpot((s) => ({ ...s, active: false }));
+  };
+
+  return (
+    <motion.div
+      ref={cardRef}
+      initial={{ opacity: 0, y: 14 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, margin: "-40px" }}
+      transition={{ duration: 0.4, delay, ease: [0.22, 1, 0.36, 1] }}
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handleLeave}
+      style={{
+        transform: `perspective(900px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
+        transition: "transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)",
+      }}
+      className={`surface-card relative overflow-hidden rounded-2xl ${className}`}
+    >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 transition-opacity duration-300"
+        style={{
+          opacity: spot.active ? 1 : 0,
+          background: `radial-gradient(280px circle at ${spot.x}% ${spot.y}%, rgba(249, 115, 22, 0.14), rgba(56, 189, 248, 0.06) 45%, transparent 75%)`,
+        }}
+      />
+      <div className="relative z-10">{children}</div>
+    </motion.div>
+  );
+}
+
+export function MagneticButton({
+  children,
+  className = "",
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+
+  const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!ref.current || e.pointerType === "touch") return;
+    const rect = ref.current.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width - 0.5) * 14;
+    const y = ((e.clientY - rect.top) / rect.height - 0.5) * 10;
+    setOffset({ x, y });
+  };
+
+  return (
+    <motion.div
+      ref={ref}
+      onPointerMove={onMove}
+      onPointerLeave={() => setOffset({ x: 0, y: 0 })}
+      animate={{ x: offset.x, y: offset.y }}
+      transition={{ type: "spring", stiffness: 280, damping: 20, mass: 0.4 }}
+      className={`relative inline-block overflow-hidden group ${className}`}
+    >
+      {children}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-700 ease-out bg-gradient-to-r from-transparent via-white/25 to-transparent"
+      />
     </motion.div>
   );
 }

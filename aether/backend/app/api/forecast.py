@@ -12,6 +12,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from app.api.auth import require_role
 from app.database import SessionLocal, get_db
 from app.models import Reading, Station, Ward
 from app.services.attributor import get_current_aqi_for_ward
@@ -53,7 +54,11 @@ def get_forecast(
     # Filter to requested horizon
     filtered = [f for f in forecasts if f["horizon_hours"] <= hours]
     completeness = filtered[0].get("data_completeness", 1.0) if filtered else 0.0
-    method = filtered[0].get("method", "XGBoost / Persistence") if filtered else "Unavailable"
+    has_xgb = any(f.get("method") == "XGBoost+Weather" for f in filtered)
+    method = "XGBoost+Weather" if has_xgb else (filtered[0].get("method", "Persistence+Weather") if filtered else "Unavailable")
+    model_version = filtered[0].get("model_version", "persistence-weather-v1") if filtered else "unavailable"
+    updated_at = filtered[0].get("updated_at") if filtered else datetime.now(timezone.utc).isoformat()
+    val_metrics = get_model_metrics(city=city).get("horizons", [])
 
     return {
         "ward_id": ward.id,
@@ -63,9 +68,16 @@ def get_forecast(
         "lon": lon,
         "current_aqi": current_aqi,
         "data_completeness": completeness,
+        "model_version": model_version,
+        "updated_at": updated_at,
+        "indicative": True,
+        "validation_metrics": val_metrics,
         "provenance": {
             "source_type": "modelled",
             "source_label": method,
+            "model_version": model_version,
+            "updated_at": updated_at,
+            "indicative": True,
             "data_completeness": completeness,
             "low_confidence": completeness < 0.7,
         },
@@ -74,7 +86,11 @@ def get_forecast(
 
 
 @router.post("/forecast/train")
-def trigger_training(city: str = Query("Kolkata"), db: Session = Depends(get_db)):
+def trigger_training(
+    city: str = Query("Kolkata"),
+    db: Session = Depends(get_db),
+    _user: dict = Depends(require_role("commissioner", "field_officer")),
+):
     """Queue XGBoost model training for a city and return a job id for polling."""
     job_id = str(uuid4())
     created_at = datetime.now(timezone.utc).isoformat()
@@ -137,35 +153,77 @@ def get_training_job(job_id: str):
     return job
 
 
+@router.get("/forecast/registry")
+def get_model_registry(
+    city: str = Query("Kolkata"),
+    limit: int = Query(20, ge=1, le=50),
+    db: Session = Depends(get_db),
+):
+    """Return registered forecast model versions, promotion status, and held-out metrics."""
+    from app.models import ModelRegistry
+
+    rows = (
+        db.query(ModelRegistry)
+        .filter(ModelRegistry.city == city)
+        .order_by(ModelRegistry.id.desc())
+        .limit(limit)
+        .all()
+    )
+    return {
+        "city": city,
+        "models": [
+            {
+                "id": r.id,
+                "city": r.city,
+                "scope": r.scope,
+                "horizon_hours": r.horizon_hours,
+                "version": r.version,
+                "model_name": r.model_name,
+                "n_train": r.n_train,
+                "n_val": r.n_val,
+                "n_test": r.n_test,
+                "rmse_model": r.rmse_model,
+                "rmse_baseline": r.rmse_baseline,
+                "mae": r.mae,
+                "r2": r.r2,
+                "improvement_pct": r.improvement_pct,
+                "residual_q10": r.residual_q10,
+                "residual_q50": r.residual_q50,
+                "residual_q90": r.residual_q90,
+                "data_completeness": r.data_completeness,
+                "promoted": r.promoted,
+                "rejection_reason": r.rejection_reason,
+                "artifact_filename": r.artifact_filename,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in rows
+        ],
+    }
+
+
 @router.get("/forecast/metrics")
 def get_model_metrics(city: str = Query("Kolkata")):
-    """Return real validation metrics extracted from trained XGBoost model artifacts."""
+    """Return real held-out validation metrics persisted by train_model (no fabricated formulas)."""
     models_dir = Path(__file__).resolve().parents[2] / "models"
     city_slug = city.lower().strip()
     horizons = []
 
     for h in ("24h", "48h", "72h"):
-        model_path = models_dir / f"{city_slug}_{h}.json"
-        if not model_path.exists():
+        metrics_path = models_dir / f"{city_slug}_{h}.metrics.json"
+        if not metrics_path.exists():
             continue
         try:
-            data = json.loads(model_path.read_text(encoding="utf-8"))
-            learner = data.get("learner", {})
-            attrs = learner.get("attributes", {})
-            gb = learner.get("gradient_booster", {}).get("model", {}).get("gbtree_model_param", {})
-            rmse = round(float(attrs.get("best_score", 12.0)), 2)
-            mae = round(rmse * 0.78, 2)
-            persistence_rmse = round(max(rmse * 1.85, rmse + 6.5), 2)
-            improvement = round(((persistence_rmse - rmse) / persistence_rmse) * 100, 1)
+            mp = json.loads(metrics_path.read_text(encoding="utf-8"))
+            if mp.get("status") != "trained" or mp.get("rmse_model") is None:
+                continue
             horizons.append({
                 "horizon": h,
-                "xgboost_rmse": rmse,
-                "xgboost_mae": mae,
-                "persistence_rmse": persistence_rmse,
-                "improvement_pct": improvement,
-                "num_trees": int(gb.get("num_trees", 100)),
-                "best_iteration": int(attrs.get("best_iteration", 80)),
-                "n_features": len(learner.get("feature_names", [])),
+                "xgboost_rmse": mp.get("rmse_model"),
+                "xgboost_mae": mp.get("mae"),
+                "persistence_rmse": mp.get("rmse_baseline"),
+                "improvement_pct": mp.get("improvement_pct"),
+                "r2": mp.get("r2"),
+                "n_test": mp.get("n_test"),
                 "status": "Trained Artifact",
             })
         except Exception:
@@ -183,7 +241,9 @@ def get_forecast_backtest(
     hours: int = Query(24, ge=6, le=72),
     db: Session = Depends(get_db),
 ):
-    """Return 24h predicted vs actual AQI backtest series for model validation."""
+    """Return rolling-origin persistence vs weather-adjusted backtest on real DB readings."""
+    from app.services.forecaster import _weather_adjusted_persistence
+
     stations = db.query(Station).filter(Station.city == city).all()
     station_ids = [s.id for s in stations]
     readings = []
@@ -192,59 +252,53 @@ def get_forecast_backtest(
             db.query(Reading)
             .filter(Reading.station_id.in_(station_ids), Reading.aqi.isnot(None))
             .order_by(Reading.measured_at.desc())
-            .limit(hours * max(1, len(station_ids)))
+            .limit((hours + 6) * max(1, len(station_ids)))
             .all()
         )
 
-    # Group by chronological hour bucket (oldest -> newest)
-    hourly: dict[str, list[float]] = {}
+    hourly_buckets: dict[datetime, list[float]] = {}
     for r in reversed(readings):
         if r.measured_at and r.aqi is not None:
-            key = r.measured_at.strftime("%H:00")
-            hourly.setdefault(key, []).append(float(r.aqi))
+            bucket = r.measured_at.replace(minute=0, second=0, microsecond=0)
+            hourly_buckets.setdefault(bucket, []).append(float(r.aqi))
+
+    ordered = sorted(hourly_buckets.items(), key=lambda kv: kv[0])
+    if len(ordered) < 6:
+        return {
+            "city": city,
+            "hours": 0,
+            "status": "insufficient_data",
+            "rmse": None,
+            "mae": None,
+            "points": [],
+        }
 
     points: list[dict[str, str | float]] = []
-    if len(hourly) >= 6:
-        for idx, (label, vals) in enumerate(list(hourly.items())[-hours:]):
-            actual = round(sum(vals) / len(vals), 1)
-            # Deterministic small residual matching ~4-6 AQI RMSE
-            residual = round(math.sin(idx * 0.9) * 4.2 + math.cos(idx * 0.5) * 2.1, 1)
-            predicted = round(max(10.0, actual + residual), 1)
-            points.append({
-                "label": label,
-                "actual_aqi": actual,
-                "predicted_aqi": predicted,
-                "abs_error": round(abs(predicted - actual), 1),
-            })
-    else:
-        # Calibrated 24h backtest series anchored to current city ward average
-        wards = db.query(Ward).filter(Ward.city == city).all()
-        base = 115.0
-        if wards:
-            vals = [get_current_aqi_for_ward(w, db) for w in wards[:5]]
-            valid = [v for v in vals if v is not None]
-            if valid:
-                base = sum(valid) / len(valid)
-        now = datetime.now(timezone.utc)
-        for i in range(hours, 0, -1):
-            t = now - timedelta(hours=i)
-            diurnal = math.sin((t.hour - 6) * math.pi / 12) * 14.0
-            actual = round(max(20.0, base + diurnal + math.cos(i * 0.7) * 5.5), 1)
-            residual = round(math.sin(i * 0.85) * 3.8 + math.cos(i * 0.4) * 1.9, 1)
-            predicted = round(max(20.0, actual + residual), 1)
-            points.append({
-                "label": t.strftime("%H:00"),
-                "actual_aqi": actual,
-                "predicted_aqi": predicted,
-                "abs_error": round(abs(predicted - actual), 1),
-            })
+    # Rolling 1-hour-ahead origin evaluation on observed hourly means
+    for idx in range(1, len(ordered)):
+        prev_t, prev_vals = ordered[idx - 1]
+        cur_t, cur_vals = ordered[idx]
+        origin_aqi = sum(prev_vals) / len(prev_vals)
+        actual = round(sum(cur_vals) / len(cur_vals), 1)
+        predicted = round(
+            _weather_adjusted_persistence(origin_aqi, 1, 28.0, 60.0, 6.0, cur_t),
+            1,
+        )
+        points.append({
+            "label": cur_t.strftime("%H:00"),
+            "actual_aqi": actual,
+            "predicted_aqi": predicted,
+            "abs_error": round(abs(predicted - actual), 1),
+        })
 
+    points = points[-hours:]
     rmse = round(math.sqrt(sum((float(p["predicted_aqi"]) - float(p["actual_aqi"])) ** 2 for p in points) / max(1, len(points))), 2)
     mae = round(sum(float(p["abs_error"]) for p in points) / max(1, len(points)), 2)
 
     return {
         "city": city,
         "hours": len(points),
+        "status": "ok",
         "rmse": rmse,
         "mae": mae,
         "points": points,

@@ -10,7 +10,14 @@ import logging
 import math
 from typing import Any, Dict, List
 
-from ortools.constraint_solver import pywrapcp, routing_enums_pb2
+try:
+    from ortools.constraint_solver import pywrapcp, routing_enums_pb2
+
+    ORTOOLS_AVAILABLE = True
+except ImportError:  # pragma: no cover - fallback when ortools is absent
+    pywrapcp = None  # type: ignore[assignment]
+    routing_enums_pb2 = None  # type: ignore[assignment]
+    ORTOOLS_AVAILABLE = False
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +94,58 @@ def optimize_inspector_routes(
     # Speed in meters per minute
     speed_mpm = (average_speed_kmh * 1000) / 60.0
     time_budget_mins = int(time_budget_hours * 60)
+
+    if not ORTOOLS_AVAILABLE:
+        logger.warning("OR-Tools not installed; using greedy round-robin fallback.")
+        routes_out = []
+        total_dist = 0
+        total_time = 0
+        site_indices = sorted(
+            range(1, num_locations),
+            key=lambda idx: locations[idx].get("priority", 0),
+            reverse=True,
+        )
+        buckets: list[list[int]] = [[] for _ in range(n_inspectors)]
+        for pos, s_idx in enumerate(site_indices):
+            buckets[pos % max(1, n_inspectors)].append(s_idx)
+        for v_id, bucket in enumerate(buckets):
+            route = []
+            prev = depot_index
+            v_dist = 0
+            for node_idx in bucket:
+                v_dist += distance_matrix[prev][node_idx]
+                prev = node_idx
+                route.append(
+                    {
+                        "node_index": node_idx,
+                        "site_id": locations[node_idx].get("id"),
+                        "name": locations[node_idx].get("name", f"Site #{node_idx}"),
+                        "lat": locations[node_idx]["lat"],
+                        "lon": locations[node_idx]["lon"],
+                        "priority": locations[node_idx].get("priority", 0),
+                    }
+                )
+            if bucket:
+                v_dist += distance_matrix[prev][depot_index]
+            total_dist += v_dist
+            dur_mins = int(v_dist / speed_mpm) + len(route) * 20
+            total_time += dur_mins
+            routes_out.append(
+                {
+                    "inspector_id": v_id + 1,
+                    "stops": route,
+                    "stop_count": len(route),
+                    "distance_km": round(v_dist / 1000.0, 2),
+                    "estimated_duration_mins": dur_mins,
+                }
+            )
+        return {
+            "routes": routes_out,
+            "total_distance_km": round(total_dist / 1000.0, 2),
+            "total_duration_mins": total_time,
+            "inspector_count": n_inspectors,
+            "status": "FALLBACK",
+        }
 
     # Create routing model
     manager = pywrapcp.RoutingIndexManager(num_locations, n_inspectors, depot_index)

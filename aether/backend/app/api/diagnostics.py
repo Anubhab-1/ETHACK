@@ -47,7 +47,7 @@ class TroubleshootingAction(BaseModel):
 def recalibrate_station(
     action: TroubleshootingAction,
     db: Session = Depends(get_db),
-    _user=Depends(require_role("commissioner", "field_officer")),
+    _user=Depends(require_role("technician", "field_officer", "ward_official", "commissioner", "admin")),
 ):
     """Calibrate sensor zero-point / span bias in the database."""
     station = db.query(Station).filter(Station.id == action.station_id).first()
@@ -71,7 +71,7 @@ def recalibrate_station(
 def dispatch_tech_crew(
     action: TroubleshootingAction,
     db: Session = Depends(get_db),
-    _user=Depends(require_role("commissioner", "field_officer")),
+    _user=Depends(require_role("technician", "field_officer", "ward_official", "commissioner", "admin")),
 ):
     """Log tech-crew dispatch to fix telemetry connection delays."""
     station = db.query(Station).filter(Station.id == action.station_id).first()

@@ -5,7 +5,8 @@
 
 export interface AQILevel {
   label: string;
-  color: string;       // hex
+  color: string;       // hex (charts, dots, map)
+  textToken: string;   // WCAG AA contrast-safe CSS token for text/pills
   bgColor: string;     // tailwind bg class
   textColor: string;   // tailwind text class
   borderColor: string; // tailwind border class
@@ -17,6 +18,7 @@ export const AQI_LEVELS: AQILevel[] = [
   {
     label: "Good",
     color: "#22c55e",
+    textToken: "var(--aqi-good-text)",
     bgColor: "bg-emerald-500",
     textColor: "text-emerald-400",
     borderColor: "border-emerald-500",
@@ -26,6 +28,7 @@ export const AQI_LEVELS: AQILevel[] = [
   {
     label: "Satisfactory",
     color: "#84cc16",
+    textToken: "var(--aqi-satisfactory-text)",
     bgColor: "bg-lime-500",
     textColor: "text-lime-400",
     borderColor: "border-lime-500",
@@ -35,6 +38,7 @@ export const AQI_LEVELS: AQILevel[] = [
   {
     label: "Moderate",
     color: "#eab308",
+    textToken: "var(--aqi-moderate-text)",
     bgColor: "bg-yellow-500",
     textColor: "text-yellow-400",
     borderColor: "border-yellow-500",
@@ -44,6 +48,7 @@ export const AQI_LEVELS: AQILevel[] = [
   {
     label: "Poor",
     color: "#f97316",
+    textToken: "var(--aqi-poor-text)",
     bgColor: "bg-orange-500",
     textColor: "text-orange-400",
     borderColor: "border-orange-500",
@@ -53,6 +58,7 @@ export const AQI_LEVELS: AQILevel[] = [
   {
     label: "Very Poor",
     color: "#ef4444",
+    textToken: "var(--aqi-very-poor-text)",
     bgColor: "bg-red-500",
     textColor: "text-red-400",
     borderColor: "border-red-500",
@@ -62,6 +68,7 @@ export const AQI_LEVELS: AQILevel[] = [
   {
     label: "Severe",
     color: "#991b1b",
+    textToken: "var(--aqi-severe-text)",
     bgColor: "bg-red-900",
     textColor: "text-red-300",
     borderColor: "border-red-900",
@@ -75,6 +82,7 @@ export function getAQILevel(aqi: number | null | undefined): AQILevel {
     return {
       label: "Unknown",
       color: "#6b7280",
+      textToken: "var(--aqi-unknown-text)",
       bgColor: "bg-gray-600",
       textColor: "text-gray-400",
       borderColor: "border-gray-600",
@@ -90,6 +98,10 @@ export function getAQILevel(aqi: number | null | undefined): AQILevel {
 
 export function getAQIColor(aqi: number | null): string {
   return getAQILevel(aqi).color;
+}
+
+export function getAQITextColor(aqi: number | null | undefined): string {
+  return getAQILevel(aqi).textToken;
 }
 
 /** Interpolate color from green to maroon based on AQI 0-500 */

@@ -11,15 +11,41 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
 from app.database import create_tables
 
 settings = get_settings()
-logging.basicConfig(
-    level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s — %(message)s"
-)
+
+
+class _JsonLogFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        import json as _json
+        from datetime import datetime, timezone
+
+        payload = {
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "level": record.levelname,
+            "env": settings.app_env,
+            "logger": record.name,
+            "msg": record.getMessage(),
+        }
+        if record.exc_info:
+            payload["exc"] = self.formatException(record.exc_info)
+        return _json.dumps(payload)
+
+
+if settings.log_format.lower() == "json" or (settings.app_env or "").lower() in ("production", "staging"):
+    _handler = logging.StreamHandler()
+    _handler.setFormatter(_JsonLogFormatter())
+    logging.root.handlers = [_handler]
+    logging.root.setLevel(logging.INFO)
+else:
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s — %(message)s"
+    )
 logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
@@ -30,10 +56,13 @@ if settings.sentry_dsn:
 
         sentry_sdk.init(
             dsn=settings.sentry_dsn,
+            sample_rate=settings.sentry_error_sample_rate,
             traces_sample_rate=settings.sentry_traces_sample_rate,
+            profiles_sample_rate=settings.sentry_profiles_sample_rate,
             environment=settings.app_env,
+            release=os.getenv("AETHER_RELEASE", "aether@2.0.0"),
         )
-        logger.info("Sentry monitoring initialized.")
+        logger.info("Sentry monitoring initialized (env=%s).", settings.app_env)
     except Exception as exc:
         logger.warning(f"Sentry initialization failed (non-critical): {exc}")
 
@@ -51,7 +80,7 @@ async def lifespan(app: FastAPI):
             create_tables()
             from app.scripts.bootstrap import run_bootstrap
 
-            run_bootstrap(include_mock_reports=True)
+            run_bootstrap()
         else:
             from app.services.cache_store import _get_redis
 
@@ -88,8 +117,11 @@ async def lifespan(app: FastAPI):
     logger.info(
         "✅ AETHER National v2.0 ready — 5-agent constitutional intelligence online!"
     )
+    app.state.started = True
+    app.state.shutting_down = False
     yield
 
+    app.state.shutting_down = True
     if not is_testing:
         logger.info("AETHER shutting down background scheduler...")
         from app.scheduler import shutdown_scheduler
@@ -121,15 +153,35 @@ app.add_middleware(
     allow_origins=origins,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+    allow_headers=["Authorization", "Content-Type", "X-Request-ID", "X-CSRF-Token"],
 )
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 # Sliding-window rate limiter (Redis-backed when REDIS_URL is set, else in-memory)
 _RATE_LIMITS: dict[tuple[str, str], int] = {
     ("POST", "/api/advisory/ask"): 20,
     ("POST", "/api/reports"): 15,
+    ("POST", "/api/reports/upload-photo"): 10,
+    ("POST", "/api/citizen/subscribe"): 10,
+    ("POST", "/api/forecast/train"): 5,
+    ("POST", "/api/agents/simulation"): 10,
     ("POST", "/api/auth/login"): 20,
+    ("POST", "/api/auth/signup"): 10,
     ("POST", "/api/auth/register"): 10,
+    ("POST", "/api/auth/password-reset/request"): 5,
+    ("POST", "/api/auth/password-reset/confirm"): 10,
+    ("POST", "/api/auth/verify/request"): 5,
+    ("POST", "/api/auth/recover"): 5,
+}
+
+_CSRF_EXEMPT_PATHS = {
+    "/api/auth/login",
+    "/api/auth/signup",
+    "/api/auth/register",
+    "/api/auth/verify/confirm",
+    "/api/auth/password-reset/request",
+    "/api/auth/password-reset/confirm",
+    "/api/auth/recover",
 }
 
 _MAX_REQUEST_BODY_BYTES = 2 * 1024 * 1024  # 2 MB general limit (photo upload enforces 5 MB separately)
@@ -137,7 +189,25 @@ _MAX_REQUEST_BODY_BYTES = 2 * 1024 * 1024  # 2 MB general limit (photo upload en
 
 @app.middleware("http")
 async def security_and_size_middleware(request, call_next):
+    import hmac
     from fastapi.responses import JSONResponse
+
+    if (
+        request.method in ("POST", "PUT", "PATCH", "DELETE")
+        and request.url.path not in _CSRF_EXEMPT_PATHS
+    ):
+        has_auth_header = bool(request.headers.get("authorization"))
+        has_session_cookie = bool(
+            request.cookies.get("aether_session") or request.cookies.get("aether_refresh")
+        )
+        if has_session_cookie and not has_auth_header:
+            csrf_cookie = request.cookies.get("aether_csrf") or ""
+            csrf_header = request.headers.get("x-csrf-token") or ""
+            if not csrf_cookie or not csrf_header or not hmac.compare_digest(csrf_cookie, csrf_header):
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "CSRF validation failed."},
+                )
 
     if request.url.path != "/api/reports/upload-photo":
         content_len = request.headers.get("content-length")
@@ -169,7 +239,11 @@ async def rate_limit_middleware(request, call_next):
     is_testing = (settings.app_env or "").lower() == "testing"
     limit = _RATE_LIMITS.get((request.method, request.url.path))
     if limit and not is_testing:
-        client_ip = request.client.host if request.client else "unknown"
+        from app.api.auth import _extract_token, get_client_ip
+
+        client_ip = get_client_ip(request)
+        if (get_settings().app_env or "").lower() == "production":
+            logger.info("rate_limit check ip=%s path=%s", client_ip, request.url.path)
         ip_key = f"{client_ip}:{request.method}:{request.url.path}"
         if not check_rate_limit(ip_key, limit, window_seconds=60):
             return JSONResponse(
@@ -179,10 +253,13 @@ async def rate_limit_middleware(request, call_next):
                     "detail": f"Rate limit exceeded ({limit} requests/minute). Please try again shortly.",
                 },
             )
-        auth_header = request.headers.get("authorization", "")
-        if auth_header.lower().startswith("bearer "):
+        raw_token = _extract_token(
+            request.headers.get("authorization"),
+            request.cookies.get("aether_session"),
+        )
+        if raw_token:
             try:
-                user_payload = decode_access_token(auth_header.split(" ", 1)[1].strip())
+                user_payload = decode_access_token(raw_token)
                 user_sub = user_payload.get("sub")
                 if user_sub:
                     user_key = f"user:{user_sub}:{request.method}:{request.url.path}"
@@ -220,9 +297,11 @@ async def global_exception_handler(request, exc: Exception):
 async def add_request_tracing(request, call_next):
     import time
     import uuid
+    from app.services.observability import record_request_metric, trace_id_var
 
-    request_id = request.headers.get("X-Request-ID", str(uuid.uuid4()))
+    request_id = request.headers.get("X-Request-ID") or request.headers.get("X-Trace-ID") or str(uuid.uuid4())
     request.state.request_id = request_id
+    token = trace_id_var.set(request_id)
 
     logger.info(f"[{request_id}] {request.method} {request.url.path} - STARTED")
     start_time = time.time()
@@ -230,20 +309,25 @@ async def add_request_tracing(request, call_next):
     try:
         response = await call_next(request)
         process_time = (time.time() - start_time) * 1000
+        record_request_metric(request.method, request.url.path, response.status_code, process_time)
         logger.info(
             f"[{request_id}] {request.method} {request.url.path} - "
             f"{response.status_code} ({process_time:.2f}ms)"
         )
         response.headers["X-Request-ID"] = request_id
+        response.headers["X-Trace-ID"] = request_id
         response.headers["X-Process-Time-Ms"] = f"{process_time:.2f}"
         return response
     except Exception as e:
         process_time = (time.time() - start_time) * 1000
+        record_request_metric(request.method, request.url.path, 500, process_time)
         logger.exception(
             f"[{request_id}] {request.method} {request.url.path} - "
             f"FAILED with exception: {e} ({process_time:.2f}ms)"
         )
         raise e
+    finally:
+        trace_id_var.reset(token)
 
 
 from app.api import (  # noqa: E402
@@ -263,6 +347,7 @@ from app.api import (  # noqa: E402
     forecast_advanced,
     forecast_models,
     health,
+    observability,
     reports,
     simulation,
     ws,
@@ -289,6 +374,7 @@ app.include_router(causal_impact.router, tags=["Causal Impact"])
 app.include_router(enforcement_advanced.router, tags=["Enforcement Advanced"])
 app.include_router(agents_advanced.router, tags=["Agents Advanced"])
 app.include_router(audit.router, tags=["Audit"])
+app.include_router(observability.router, tags=["Observability"])
 
 _UPLOADS_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "uploads"

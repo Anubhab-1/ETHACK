@@ -59,52 +59,12 @@ function getAlertLevel(aqi: number): "warning" | "danger" | "critical" | null {
   return null;
 }
 
-// Small toast component
-function AlertToast({
-  alert,
-  onDismiss,
-}: {
-  alert: AQIAlert;
-  onDismiss: (id: string) => void;
-}) {
-  const cfg = LEVEL_CONFIG[alert.level];
-  useEffect(() => {
-    const t = setTimeout(() => onDismiss(alert.id), 6000);
-    return () => clearTimeout(t);
-  }, [alert.id, onDismiss]);
-
-  return (
-    <div
-      className={`flex items-start gap-3 p-3 rounded-xl border shadow-2xl animate-slide-up backdrop-blur-md max-w-xs ${cfg.bg}`}
-      style={{ background: "rgba(10,10,18,0.92)" }}
-    >
-      <span className="text-lg flex-none mt-0.5">{cfg.icon}</span>
-      <div className="flex-1 min-w-0">
-        <p className={`text-xs font-bold uppercase tracking-wider ${cfg.color}`}>
-          {cfg.label} — {alert.city}
-        </p>
-        <p className="text-xs text-gray-200 font-semibold mt-0.5 truncate">
-          {alert.stationName}
-        </p>
-        <p className="text-[10px] text-gray-400 mt-0.5">{alert.message}</p>
-      </div>
-      <button
-        onClick={() => onDismiss(alert.id)}
-        className="text-gray-500 hover:text-gray-300 text-xs flex-none ml-1"
-      >
-        ✕
-      </button>
-    </div>
-  );
-}
-
 export function AlertNotificationSystem({
   liveAQI,
   city,
   wsAlerts,
 }: AlertNotificationSystemProps) {
   const [alerts, setAlerts] = useState<AQIAlert[]>([]);
-  const [toasts, setToasts] = useState<AQIAlert[]>([]);
   const [panelOpen, setPanelOpen] = useState(false);
   const prevAlertedIds = useRef<Set<string>>(new Set());
 
@@ -115,7 +75,7 @@ export function AlertNotificationSystem({
     const newAlerts: AQIAlert[] = [];
 
     liveAQI.forEach((station) => {
-      if (!station.aqi) return;
+      if (station.aqi === null || station.aqi === undefined) return;
       const level = getAlertLevel(station.aqi);
       if (!level) return;
 
@@ -171,10 +131,6 @@ export function AlertNotificationSystem({
       // Toast popups disabled per user preference
     }
   }, [wsAlerts]);
-
-  const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  }, []);
 
   const markAllRead = useCallback(() => {
     setAlerts((prev) => prev.map((a) => ({ ...a, read: true })));
@@ -338,15 +294,6 @@ export function AlertNotificationSystem({
           </div>
         )}
       </div>
-
-      {/* Toast stack (bottom-right of screen, above mobile bottom bar) */}
-      {toasts.length > 0 && (
-        <div className="fixed bottom-20 md:bottom-6 right-3 sm:right-4 z-[10005] flex flex-col gap-2 pointer-events-auto max-w-[calc(100vw-24px)]">
-          {toasts.map((toast) => (
-            <AlertToast key={toast.id} alert={toast} onDismiss={dismissToast} />
-          ))}
-        </div>
-      )}
     </>
   );
 }

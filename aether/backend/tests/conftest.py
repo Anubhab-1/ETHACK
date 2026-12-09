@@ -4,8 +4,9 @@ AETHER test fixtures — in-memory SQLite database with seeded test data.
 from __future__ import annotations
 import os
 
-os.environ.setdefault("APP_ENV", "testing")
+os.environ["APP_ENV"] = "testing"
 
+# pyrefly: ignore[missing-import]
 import pytest
 from datetime import datetime, timezone
 from sqlalchemy import create_engine
@@ -17,17 +18,30 @@ from app.main import app
 
 from sqlalchemy.pool import StaticPool
 
-TEST_DB_URL = "sqlite:///:memory:"
+TEST_DB_URL = os.environ.get("AETHER_TEST_DATABASE_URL", "sqlite:///:memory:")
 
 
 @pytest.fixture(scope="function")
 def db_engine():
-    """Create an in-memory SQLite engine for the test session."""
-    engine = create_engine(
-        TEST_DB_URL,
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
+    """Create an isolated test database engine (SQLite :memory: or Postgres when AETHER_TEST_DATABASE_URL is set)."""
+    if TEST_DB_URL.startswith("sqlite"):
+        engine = create_engine(
+            TEST_DB_URL,
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+    else:
+        engine = create_engine(TEST_DB_URL)
+    from app.services.cache_store import (
+        _MEM_LOCKOUTS,
+        _MEM_RATE_BUCKETS,
+        _MEM_REFRESH_HASHES,
+        _MEM_USER_REVOKED_BEFORE,
     )
+    _MEM_USER_REVOKED_BEFORE.clear()
+    _MEM_REFRESH_HASHES.clear()
+    _MEM_RATE_BUCKETS.clear()
+    _MEM_LOCKOUTS.clear()
     Base.metadata.create_all(bind=engine)
     yield engine
     Base.metadata.drop_all(bind=engine)

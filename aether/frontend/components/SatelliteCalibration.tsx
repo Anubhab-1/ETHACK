@@ -16,6 +16,10 @@ import {
   ResponsiveContainer,
   Line,
   ComposedChart,
+  BarChart,
+  Bar,
+  Cell,
+  ReferenceLine,
 } from "recharts";
 
 interface SatelliteCalibrationProps {
@@ -38,7 +42,12 @@ export function SatelliteCalibration({ city }: SatelliteCalibrationProps) {
     points: CalibrationPoint[];
   } | null>(null);
   const [auditing, setAuditing] = useState(false);
-  const [auditLogs, setAuditLogs] = useState<string[]>([]);
+  const [auditSummary, setAuditSummary] = useState<{
+    sourceClassification: string;
+    orbitLive: boolean;
+    proxyLive: boolean;
+    error?: string;
+  } | null>(null);
 
   const loadCalibration = useCallback(async () => {
     setLoading(true);
@@ -56,37 +65,41 @@ export function SatelliteCalibration({ city }: SatelliteCalibrationProps) {
     loadCalibration();
   }, [loadCalibration]);
 
-  const runAudit = () => {
+  const runAudit = async () => {
     setAuditing(true);
-    setAuditLogs([]);
-    const logs = [
-      "📡 Initiating Remote Sensing Alignment Audit...",
-      "🛰️ Connecting to Copernicus Sentinel-5P L3 Offline Data Store...",
-      "🔬 Extracting tropospheric NO₂ vertical column density profiles...",
-      "📍 Georeferencing ground station centroids against satellite pixels...",
-      "📐 Fusing 24h lag telemetry and calculating variance residuals...",
-      "🧮 Fitting linear regression parameters...",
-      "✅ Audit Complete! Calibration coefficient aligned successfully."
-    ];
-
-    logs.forEach((log, idx) => {
-      setTimeout(() => {
-        setAuditLogs((prev) => [...prev, log]);
-        if (idx === logs.length - 1) {
-          setAuditing(false);
-        }
-      }, (idx + 1) * 800);
-    });
+    setAuditSummary(null);
+    try {
+      const [cal, sat] = await Promise.all([
+        api.simulationCalibrate(city),
+        api.satelliteGrid(city),
+      ]);
+      setData(cal);
+      setAuditSummary({
+        sourceClassification: sat.source_classification || sat.source_type || "unavailable",
+        orbitLive: Boolean(sat.orbit_metadata_live),
+        proxyLive: Boolean(sat.surface_proxy_live),
+      });
+    } catch (e) {
+      setAuditSummary({
+        sourceClassification: "error",
+        orbitLive: false,
+        proxyLive: false,
+        error: e instanceof Error ? e.message : "Backend unavailable",
+      });
+    } finally {
+      setAuditing(false);
+    }
   };
 
-  // Generate trendline points for chart
+  // Generate trendline & residual drift points for charts
   const chartPoints = data
     ? data.points.map((p) => {
-        // Line equation: Y = slope * X + intercept
         const trendVal = data.slope * p.ground_aqi + data.intercept;
+        const residual = parseFloat((p.satellite_no2 - trendVal).toFixed(3));
         return {
           ...p,
           trend: parseFloat(trendVal.toFixed(3)),
+          residual,
         };
       })
     : [];
@@ -170,22 +183,73 @@ export function SatelliteCalibration({ city }: SatelliteCalibrationProps) {
             </ResponsiveContainer>
           </div>
 
+          {/* Residual Drift Sparkline */}
+          {chartPoints.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[10px]">
+                <span className="font-semibold text-gray-400 uppercase tracking-wider">
+                  Ward Calibration Drift (Residual NO₂)
+                </span>
+                <span className="text-gray-500 font-mono">{chartPoints.length} wards</span>
+              </div>
+              <div className="h-20 bg-gray-950/60 border border-white/5 rounded-lg p-1.5">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={chartPoints} margin={{ top: 4, right: 4, bottom: 0, left: 4 }}>
+                    <ReferenceLine y={0} stroke="#374151" />
+                    <Tooltip
+                      contentStyle={{ backgroundColor: "#111827", borderColor: "#374151", borderRadius: "8px", fontSize: "10px" }}
+                      formatter={(value: unknown) => [`${value}`, "Drift Residual"]}
+                      labelFormatter={(_, payload) => payload?.[0]?.payload?.ward_name || "Ward"}
+                    />
+                    <Bar dataKey="residual" radius={[2, 2, 0, 0]}>
+                      {chartPoints.map((pt, idx) => (
+                        <Cell
+                          key={idx}
+                          fill={Math.abs(pt.residual) > 0.8 ? "#f97316" : pt.residual >= 0 ? "#10b981" : "#38bdf8"}
+                        />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          )}
+
           {/* Calibrate Audit */}
           <div className="space-y-2 pt-2 border-t border-white/5">
             <button
               onClick={runAudit}
               disabled={auditing}
-              className="w-full py-1.5 bg-gray-900 border border-gray-800 hover:border-orange-500 rounded text-[10px] font-bold text-gray-300 transition-colors"
+              className="w-full py-1.5 bg-gray-900 border border-gray-800 hover:border-orange-500 rounded text-[10px] font-bold text-gray-300 transition-colors cursor-pointer"
             >
               {auditing ? "⚡ Auditing Alignment..." : "🔍 Run Remote Sensing Audit"}
             </button>
 
-            {auditLogs.length > 0 && (
-              <div className="bg-gray-950 p-2 rounded border border-white/5 max-h-24 overflow-y-auto text-[9px] font-mono text-emerald-500 leading-normal space-y-1 scrollbar-none">
-                {auditLogs.map((log, i) => (
-                  <div key={i}>{log}</div>
-                ))}
-              </div>
+            {auditSummary && (
+              auditSummary.error ? (
+                <div className="p-2 rounded-lg border border-rose-500/30 bg-rose-950/20 text-[10px] text-rose-300">
+                  Audit failed: {auditSummary.error}
+                </div>
+              ) : (
+                <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+                  <div className="p-2 rounded-lg bg-gray-950/70 border border-white/5 text-center">
+                    <span className="block text-[8px] uppercase text-gray-500">Source</span>
+                    <span className="font-semibold text-gray-200 truncate block">{auditSummary.sourceClassification}</span>
+                  </div>
+                  <div className="p-2 rounded-lg bg-gray-950/70 border border-white/5 text-center">
+                    <span className="block text-[8px] uppercase text-gray-500">Orbit Feed</span>
+                    <span className={`font-bold ${auditSummary.orbitLive ? "text-emerald-400" : "text-amber-400"}`}>
+                      {auditSummary.orbitLive ? "LIVE" : "PROXY"}
+                    </span>
+                  </div>
+                  <div className="p-2 rounded-lg bg-gray-950/70 border border-white/5 text-center">
+                    <span className="block text-[8px] uppercase text-gray-500">Surface Grid</span>
+                    <span className={`font-bold ${auditSummary.proxyLive ? "text-emerald-400" : "text-amber-400"}`}>
+                      {auditSummary.proxyLive ? "LIVE" : "CACHED"}
+                    </span>
+                  </div>
+                </div>
+              )
             )}
           </div>
         </div>

@@ -158,6 +158,7 @@ def _fetch_open_meteo_hourly(city: str) -> dict[str, Any] | None:
 
 def fetch_city_timeline(city: str, offset_hours: int, db: Session) -> dict[str, Any]:
     """Return ward-level AQI snapshot at `offset_hours` (-24 to +72) using real DB/Open-Meteo data."""
+    from fastapi import Response
     from app.api.aqi import get_aqi_heatmap
 
     offset_hours = max(-24, min(72, offset_hours))
@@ -165,7 +166,7 @@ def fetch_city_timeline(city: str, offset_hours: int, db: Session) -> dict[str, 
     target_dt = now_utc + timedelta(hours=offset_hours)
 
     # Current baseline heatmap for ward geometry & live values
-    live_wards = get_aqi_heatmap(city=city, db=db)
+    live_wards = get_aqi_heatmap(response=Response(), city=city, db=db)
 
     if offset_hours == 0:
         return {
@@ -379,14 +380,24 @@ def fetch_firms_hotspots(city: str) -> dict[str, Any]:
         except Exception:
             hotspots = []
 
-    # 3. Fallback to regional industrial/thermal monitoring baseline
+    # 3. Fallback to regional industrial/thermal monitoring baseline only in demo mode
+    from app.config import get_settings
     if not hotspots:
-        hotspots = _FALLBACK_HOTSPOTS.get(city, _FALLBACK_HOTSPOTS["Kolkata"])
-        source = "calibrated_thermal_baseline"
+        if get_settings().demo_mode:
+            hotspots = _FALLBACK_HOTSPOTS.get(city, _FALLBACK_HOTSPOTS["Kolkata"])
+            source = "calibrated_thermal_baseline"
+            source_classification = "fallback_value"
+        else:
+            hotspots = []
+            source = "unavailable"
+            source_classification = "unavailable"
+    else:
+        source_classification = "real_measurement"
 
     result = {
         "city": city,
         "source": source,
+        "source_classification": source_classification,
         "count": len(hotspots),
         "hotspots": hotspots,
     }
@@ -409,9 +420,10 @@ def compute_clean_air_route(
     if cached and (now_ts - cached["ts"]) < 600:
         return cached["data"]
 
+    from fastapi import Response
     from app.api.aqi import get_aqi_heatmap
 
-    wards = get_aqi_heatmap(city=city, db=db)
+    wards = get_aqi_heatmap(response=Response(), city=city, db=db)
     osrm_url = (
         f"https://router.project-osrm.org/route/v1/driving/"
         f"{origin_lon},{origin_lat};{dest_lon},{dest_lat}"

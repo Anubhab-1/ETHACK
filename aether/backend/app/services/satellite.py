@@ -132,6 +132,7 @@ def fetch_calibrated_satellite_grid(city: str) -> Dict:
 
     # 1. Search Copernicus Data Space OData for orbit metadata
     s5p_meta = search_copernicus_s5p_product(city)
+    s5p_real = s5p_meta is not None
     if not s5p_meta:
         # Fallback metadata if API call timed out/failed
         s5p_meta = {
@@ -143,6 +144,7 @@ def fetch_calibrated_satellite_grid(city: str) -> Dict:
         }
 
     # 2. Extract grid coordinates
+    openmeteo_real = True
     bounds = BOUNDS_COORDS.get(city, BOUNDS_COORDS["Kolkata"])
     lat_min, lon_min, lat_max, lon_max = bounds
 
@@ -210,44 +212,61 @@ def fetch_calibrated_satellite_grid(city: str) -> Dict:
             )
 
     except Exception as e:
+        openmeteo_real = False
         logger.error(
-            f"Open-Meteo batch fetching failed for {city}: {e}. Generating calibrated fallback grid."
+            f"Open-Meteo batch fetching failed for {city}: {e}."
         )
-        # Generates fallback grid using hotspot distances
-        HOTSPOTS = {
-            "Kolkata": [(22.58, 88.30, 4.2), (22.62, 88.37, 3.1), (22.57, 88.43, 3.8)],
-            "Delhi": [(28.64, 77.31, 5.8), (28.69, 77.16, 4.9), (28.53, 77.26, 4.5)],
-            "Mumbai": [(19.00, 72.90, 3.6), (19.12, 72.85, 2.9), (19.03, 72.87, 3.2)],
-        }
-        hotspots = HOTSPOTS.get(city, [])
-        for lat in lats:
-            for lon in lons:
-                base_cd = 0.6  # background tropospheric density
-                for h_lat, h_lon, h_peak in hotspots:
-                    dist = math.sqrt((lat - h_lat) ** 2 + (lon - h_lon) ** 2)
-                    base_cd += h_peak * math.exp(-dist / 0.04)
+        if settings.demo_mode:
+            # Generates simulated fallback grid using hotspot distances (demo mode only)
+            HOTSPOTS = {
+                "Kolkata": [(22.58, 88.30, 4.2), (22.62, 88.37, 3.1), (28.57 if False else 22.57, 88.43, 3.8)],
+                "Delhi": [(28.64, 77.31, 5.8), (28.69, 77.16, 4.9), (28.53, 77.26, 4.5)],
+                "Mumbai": [(19.00, 72.90, 3.6), (19.12, 72.85, 2.9), (19.03, 72.87, 3.2)],
+            }
+            hotspots = HOTSPOTS.get(city, [])
+            for lat in lats:
+                for lon in lons:
+                    base_cd = 0.6  # background tropospheric density
+                    for h_lat, h_lon, h_peak in hotspots:
+                        dist = math.sqrt((lat - h_lat) ** 2 + (lon - h_lon) ** 2)
+                        base_cd += h_peak * math.exp(-dist / 0.04)
 
-                calibrated_value = max(0.1, min(10.0, round(base_cd, 3)))
-                grid.append(
-                    {
-                        "lat": round(lat, 4),
-                        "lon": round(lon, 4),
-                        "value": calibrated_value,
-                        "pm25": round(calibrated_value * 30.0, 1),
-                        "no2": round(calibrated_value * 15.0, 1),
-                        "uncertainty_margin": round(0.12 * calibrated_value, 3),
-                        "unit": "10^-4 mol/m²",
-                    }
-                )
+                    calibrated_value = max(0.1, min(10.0, round(base_cd, 3)))
+                    grid.append(
+                        {
+                            "lat": round(lat, 4),
+                            "lon": round(lon, 4),
+                            "value": calibrated_value,
+                            "pm25": round(calibrated_value * 30.0, 1),
+                            "no2": round(calibrated_value * 15.0, 1),
+                            "uncertainty_margin": round(0.12 * calibrated_value, 3),
+                            "unit": "10^-4 mol/m²",
+                        }
+                    )
+
+    if openmeteo_real:
+        source_classification = "open_meteo_proxy"
+        calibration_status = "open_meteo_surface_proxy"
+    elif settings.demo_mode:
+        source_classification = "simulated_satellite_grid"
+        calibration_status = "simulated_demo_grid"
+    else:
+        source_classification = "unavailable"
+        calibration_status = "unavailable"
 
     return {
         "city": city,
         "bounds": [[lat_min, lon_min], [lat_max, lon_max]],
         "grid": grid,
-        "source": s5p_meta["source"],
+        "source": s5p_meta["source"] if openmeteo_real else ("Simulated Satellite Grid (Demo)" if settings.demo_mode else "Satellite Proxy Unavailable"),
         "orbit": s5p_meta["orbit"],
         "product_name": s5p_meta["product_name"],
         "product_id": s5p_meta["product_id"],
         "fetched_at": s5p_meta["fetched_at"],
-        "real_data": True,
+        "source_classification": source_classification,
+        "source_type": source_classification,
+        "real_measurement": False,
+        "orbit_metadata_live": s5p_real,
+        "surface_proxy_live": openmeteo_real,
+        "calibration_status": calibration_status,
     }

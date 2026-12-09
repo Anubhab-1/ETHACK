@@ -46,9 +46,13 @@ export default function CausalImpactPanel({ wardId }: { wardId: string | number 
         return res.json();
       })
       .then((d: any) => {
-        // Fallback checks for the key attributes
+        if (d.status === "unavailable" || (!d.causal_estimate && d.average_treatment_effect_ug_m3 === undefined)) {
+          setData(null);
+          setError(d.reason || "Causal analysis unavailable — insufficient historical station readings.");
+          return;
+        }
+        // Normalize response shape when backend returns flat causal fields
         if (!d.causal_estimate && d.average_treatment_effect_ug_m3 !== undefined) {
-          // Normalize prompt mock format to server format
           const normData: CausalImpactData = {
             ward_id: d.ward_id,
             ward_name: d.ward_name || `Ward ${wardId}`,
@@ -65,12 +69,7 @@ export default function CausalImpactPanel({ wardId }: { wardId: string | number 
               daly_avoided: d.health_impact.dalys_saved,
               economic_value_saved_lakhs_inr: d.economic_value_inr / 100000
             },
-            time_series: d.time_series || {
-              actual: Array.from({ length: 44 }, () => 100 + Math.random() * 40),
-              counterfactual: Array.from({ length: 44 }, () => 110 + Math.random() * 30),
-              intervention_index: 30,
-              dates: Array.from({ length: 44 }, (_, i) => `2026-06-${(i + 1).toString().padStart(2, '0')}`)
-            },
+            time_series: d.time_series,
             interpretation: d.interpretation
           };
           setData(normData);

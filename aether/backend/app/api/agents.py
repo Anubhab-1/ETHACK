@@ -28,6 +28,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.api.auth import require_role
 from app.config import get_settings
 from app.database import get_db
 from app.models import Ward, Weather
@@ -60,6 +61,7 @@ def run_agent_consensus(
         None, description="Custom policy objective to debate"
     ),
     db: Session = Depends(get_db),
+    _user: dict = Depends(require_role("commissioner", "field_officer")),
 ):
     """
     Run the 5-agent constitutional intelligence engine.
@@ -285,6 +287,7 @@ def invoke_agent_tool(
         None, description="Violation type (for show-cause)"
     ),
     db: Session = Depends(get_db),
+    _user: dict = Depends(require_role("commissioner", "field_officer")),
 ):
     """Directly invoke any agent tool — useful for debugging and frontend exploration."""
     params: dict[str, object] = {"ward_id": ward_id}

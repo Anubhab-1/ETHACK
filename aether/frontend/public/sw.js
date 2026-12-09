@@ -1,16 +1,14 @@
-const CACHE_NAME = "aether-cache-v2";
+const CACHE_NAME = "aether-cache-v3";
 const PRECACHE_ASSETS = [
   "/",
-  "/field-officer",
-  "/citizen",
-  "/reports",
-  "/advisory",
-  "/forecast",
   "/dashboard",
+  "/citizen",
+  "/analytics",
+  "/operations",
+  "/offline",
   "/manifest.json",
   "/icon-192x192.png",
-  "/icon-512x512.png",
-  "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  "/icon-512x512.png"
 ];
 
 // On install, precache the shell pages and essential static assets

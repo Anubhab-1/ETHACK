@@ -10,13 +10,20 @@ import type {
 export const reportsApi = {
   cities: () => apiFetch<CityInfo[]>("/api/cities"),
 
-  citizenReports: (city = "Kolkata") =>
-    apiFetch<CitizenReport[]>(`/api/reports?city=${encodeURIComponent(city)}`),
+  citizenReports: (city = "Kolkata", mine = false) =>
+    apiFetch<CitizenReport[]>(
+      `/api/reports?city=${encodeURIComponent(city)}${mine ? "&mine=true" : ""}`
+    ),
 
   createCitizenReport: (data: CitizenReportInput) =>
     apiFetch<CitizenReport>("/api/reports", {
       method: "POST",
       body: JSON.stringify(data),
+    }),
+
+  deleteCitizenReport: (reportId: number) =>
+    apiFetch<{ status: string; id: number }>(`/api/reports/${reportId}`, {
+      method: "DELETE",
     }),
 
   upvoteCitizenReport: (reportId: number) =>

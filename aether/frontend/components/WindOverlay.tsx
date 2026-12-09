@@ -27,11 +27,11 @@ export function WindOverlay({ windSpeed, windDir }: WindOverlayProps) {
     canvas.style.height = "100%";
     canvas.style.pointerEvents = "none";
     canvas.style.zIndex = "400"; // display over map tiles, under markers
-    mapContainer.appendChild(canvas);
-    canvasRef.current = canvas;
-
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+
+    mapContainer.appendChild(canvas);
+    canvasRef.current = canvas;
 
     let width = (canvas.width = mapContainer.clientWidth);
     let height = (canvas.height = mapContainer.clientHeight);

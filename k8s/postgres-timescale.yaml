@@ -9,6 +9,17 @@ spec:
     requests:
       storage: 10Gi
 ---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: timescaledb-backups-pvc
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 20Gi
+---
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -36,7 +47,22 @@ spec:
             - name: POSTGRES_USER
               value: aether
             - name: POSTGRES_PASSWORD
-              value: aether_secure_pass
+              valueFrom:
+                secretKeyRef:
+                  name: aether-db-secrets
+                  key: POSTGRES_PASSWORD
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "aether", "-d", "aether_national"]
+            initialDelaySeconds: 10
+            periodSeconds: 10
           volumeMounts:
             - name: timescaledb-storage
               mountPath: /var/lib/postgresql/data
@@ -54,3 +80,40 @@ spec:
     - port: 5432
   selector:
     app: timescaledb
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: timescaledb-backup
+spec:
+  schedule: "0 2 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 7
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: pg-backup
+              image: timescale/timescaledb:2.13.1-pg15
+              env:
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: aether-db-secrets
+                      key: POSTGRES_PASSWORD
+              command:
+                - sh
+                - -c
+                - >
+                  pg_dump -h timescaledb -U aether -Fc aether_national > /backups/aether-$(date +%Y%m%dT%H%M%SZ).dump &&
+                  find /backups -name 'aether-*.dump' -mtime +14 -delete
+              volumeMounts:
+                - name: backup-storage
+                  mountPath: /backups
+          volumes:
+            - name: backup-storage
+              persistentVolumeClaim:
+                claimName: timescaledb-backups-pvc

@@ -5,11 +5,14 @@
  * Features drag-and-drop, node hover tooltips, and animated flow particles.
  * High-performance, zero dependencies, React 19/Next 16 safe.
  */
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback, useMemo } from "react";
+import Link from "next/link";
 import { api } from "@/lib/api";
+import { MapPin, Search, ZoomIn, ZoomOut, RotateCcw } from "lucide-react";
 
 interface InteractiveKnowledgeGraphProps {
   wardId: number;
+  city?: string;
 }
 
 interface Node {
@@ -32,7 +35,7 @@ interface Edge {
   relation: string;
 }
 
-export function InteractiveKnowledgeGraph({ wardId }: InteractiveKnowledgeGraphProps) {
+export function InteractiveKnowledgeGraph({ wardId, city = "Kolkata" }: InteractiveKnowledgeGraphProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -40,6 +43,36 @@ export function InteractiveKnowledgeGraph({ wardId }: InteractiveKnowledgeGraphP
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [hoveredNode, setHoveredNode] = useState<Node | null>(null);
+  const [selectedNode, setSelectedNode] = useState<Node | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [typeFilter, setTypeFilter] = useState<string>("All");
+  const [zoomDisplay, setZoomDisplay] = useState(1);
+
+  const hoveredNodeRef = useRef<Node | null>(null);
+  const selectedNodeRef = useRef<Node | null>(null);
+  const searchQueryRef = useRef("");
+  const typeFilterRef = useRef("All");
+  const zoomRef = useRef(1);
+  const pinchDistRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    hoveredNodeRef.current = hoveredNode;
+  }, [hoveredNode]);
+  useEffect(() => {
+    selectedNodeRef.current = selectedNode;
+  }, [selectedNode]);
+  useEffect(() => {
+    searchQueryRef.current = searchQuery.trim().toLowerCase();
+  }, [searchQuery]);
+  useEffect(() => {
+    typeFilterRef.current = typeFilter;
+  }, [typeFilter]);
+
+  const nodeTypes = useMemo(() => {
+    if (!graphData?.nodes) return ["All"];
+    const unique = Array.from(new Set(graphData.nodes.map((n: any) => String(n.type))));
+    return ["All", ...unique];
+  }, [graphData]);
 
   // Simulation physics refs (to avoid React render cycle delays)
   const nodesRef = useRef<Node[]>([]);
@@ -240,8 +273,13 @@ export function InteractiveKnowledgeGraph({ wardId }: InteractiveKnowledgeGraphP
         draggedNode.vy = 0;
       }
 
-      // 5. Drawing: Clear screen
+      // 5. Drawing: Clear screen & apply zoom transform centered on canvas
       ctx.clearRect(0, 0, width, height);
+      ctx.save();
+      const z = zoomRef.current;
+      ctx.translate(width / 2, height / 2);
+      ctx.scale(z, z);
+      ctx.translate(-width / 2, -height / 2);
 
       // Draw subtle grid pattern background
       ctx.strokeStyle = "rgba(255, 255, 255, 0.02)";
@@ -290,8 +328,14 @@ export function InteractiveKnowledgeGraph({ wardId }: InteractiveKnowledgeGraphP
       });
 
       // 7. Drawing: Nodes
+      const q = searchQueryRef.current;
+      const tf = typeFilterRef.current;
       nodes.forEach((n) => {
-        const isHovered = hoveredNode?.id === n.id;
+        const isHovered =
+          hoveredNodeRef.current?.id === n.id || selectedNodeRef.current?.id === n.id;
+        const matchesType = tf === "All" || n.type === tf;
+        const matchesSearch = !q || n.name.toLowerCase().includes(q) || n.type.toLowerCase().includes(q);
+        ctx.globalAlpha = matchesType && matchesSearch ? 1 : 0.18;
 
         // Glowing outer aura
         ctx.beginPath();
@@ -320,6 +364,8 @@ export function InteractiveKnowledgeGraph({ wardId }: InteractiveKnowledgeGraphP
         ctx.textAlign = "center";
         ctx.fillText(n.name.length > 12 ? `${n.name.slice(0, 10)}..` : n.name, n.x, n.y + n.radius + 12);
       });
+      ctx.globalAlpha = 1;
+      ctx.restore();
 
       animationId = requestAnimationFrame(tick);
     };
@@ -329,7 +375,7 @@ export function InteractiveKnowledgeGraph({ wardId }: InteractiveKnowledgeGraphP
     return () => {
       cancelAnimationFrame(animationId);
     };
-  }, [loading, hoveredNode]);
+  }, [loading]);
 
   // Handle container resizing to fit canvas
   useEffect(() => {
@@ -344,53 +390,119 @@ export function InteractiveKnowledgeGraph({ wardId }: InteractiveKnowledgeGraphP
     return () => window.removeEventListener("resize", handleResize);
   }, [loading]);
 
-  // Mouse / Touch Handlers for Drag & Hover
-  const handleMouseMove = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!canvasRef.current) return;
+  const toWorldCoords = useCallback((clientX: number, clientY: number) => {
+    if (!canvasRef.current) return { x: 0, y: 0 };
     const rect = canvasRef.current.getBoundingClientRect();
-    const mouseX = e.clientX - rect.left;
-    const mouseY = e.clientY - rect.top;
-
-    mouseRef.current = { x: mouseX, y: mouseY };
-
-    // Update hovered node
-    const nodes = nodesRef.current;
-    let foundHover = null;
-
-    for (let i = nodes.length - 1; i >= 0; i--) {
-      const n = nodes[i];
-      const dx = n.x - mouseX;
-      const dy = n.y - mouseY;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist < n.radius + 5) {
-        foundHover = n;
-        break;
-      }
-    }
-    setHoveredNode(foundHover);
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+    const cx = canvasRef.current.width / 2;
+    const cy = canvasRef.current.height / 2;
+    const z = zoomRef.current;
+    return {
+      x: (sx - cx) / z + cx,
+      y: (sy - cy) / z + cy,
+    };
   }, []);
 
-  const handleMouseDown = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (!canvasRef.current) return;
-    const rect = canvasRef.current.getBoundingClientRect();
-    const mouseX = e.clientX - rect.left;
-    const mouseY = e.clientY - rect.top;
-
+  const findNodeAt = useCallback((worldX: number, worldY: number, pad = 6) => {
     const nodes = nodesRef.current;
     for (let i = nodes.length - 1; i >= 0; i--) {
       const n = nodes[i];
-      const dx = n.x - mouseX;
-      const dy = n.y - mouseY;
-      const dist = Math.sqrt(dx * dx + dy * dy);
-      if (dist < n.radius + 8) {
-        draggedNodeRef.current = n;
-        break;
+      const dx = n.x - worldX;
+      const dy = n.y - worldY;
+      if (Math.sqrt(dx * dx + dy * dy) < n.radius + pad) {
+        return n;
       }
     }
+    return null;
   }, []);
+
+  const applyZoom = useCallback((nextZoom: number) => {
+    const clamped = Math.max(0.5, Math.min(2.5, Number(nextZoom.toFixed(2))));
+    zoomRef.current = clamped;
+    setZoomDisplay(clamped);
+  }, []);
+
+  // Mouse / Touch Handlers for Drag, Pinch-Zoom & Selection
+  const handleMouseMove = useCallback(
+    (e: React.MouseEvent<HTMLCanvasElement>) => {
+      const { x, y } = toWorldCoords(e.clientX, e.clientY);
+      mouseRef.current = { x, y };
+      setHoveredNode(findNodeAt(x, y, 5));
+    },
+    [toWorldCoords, findNodeAt]
+  );
+
+  const handleMouseDown = useCallback(
+    (e: React.MouseEvent<HTMLCanvasElement>) => {
+      const { x, y } = toWorldCoords(e.clientX, e.clientY);
+      mouseRef.current = { x, y };
+      const hit = findNodeAt(x, y, 8);
+      if (hit) {
+        draggedNodeRef.current = hit;
+        setSelectedNode(hit);
+      }
+    },
+    [toWorldCoords, findNodeAt]
+  );
 
   const handleMouseUp = useCallback(() => {
     draggedNodeRef.current = null;
+  }, []);
+
+  const handleWheel = useCallback(
+    (e: React.WheelEvent<HTMLCanvasElement>) => {
+      e.preventDefault();
+      applyZoom(zoomRef.current + (e.deltaY < 0 ? 0.15 : -0.15));
+    },
+    [applyZoom]
+  );
+
+  const handleTouchStart = useCallback(
+    (e: React.TouchEvent<HTMLCanvasElement>) => {
+      if (e.touches.length === 2) {
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        pinchDistRef.current = Math.hypot(dx, dy);
+        draggedNodeRef.current = null;
+        return;
+      }
+      if (e.touches.length === 1) {
+        const { x, y } = toWorldCoords(e.touches[0].clientX, e.touches[0].clientY);
+        mouseRef.current = { x, y };
+        const hit = findNodeAt(x, y, 12);
+        if (hit) {
+          draggedNodeRef.current = hit;
+          setSelectedNode(hit);
+          setHoveredNode(hit);
+        }
+      }
+    },
+    [toWorldCoords, findNodeAt]
+  );
+
+  const handleTouchMove = useCallback(
+    (e: React.TouchEvent<HTMLCanvasElement>) => {
+      if (e.touches.length === 2 && pinchDistRef.current !== null) {
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const dist = Math.hypot(dx, dy);
+        const ratio = dist / Math.max(1, pinchDistRef.current);
+        applyZoom(zoomRef.current * ratio);
+        pinchDistRef.current = dist;
+        return;
+      }
+      if (e.touches.length === 1 && draggedNodeRef.current) {
+        const { x, y } = toWorldCoords(e.touches[0].clientX, e.touches[0].clientY);
+        mouseRef.current = { x, y };
+      }
+    },
+    [toWorldCoords, applyZoom]
+  );
+
+  const handleTouchEnd = useCallback(() => {
+    draggedNodeRef.current = null;
+    pinchDistRef.current = null;
   }, []);
 
   if (loading) {
@@ -410,9 +522,54 @@ export function InteractiveKnowledgeGraph({ wardId }: InteractiveKnowledgeGraphP
     );
   }
 
+  const inspectedNode = selectedNode || hoveredNode;
+  const inspectedCity = inspectedNode?.props?.city || city;
+
   return (
-    <div className="flex flex-col md:flex-row h-[420px] bg-slate-950 border border-slate-900 rounded-xl overflow-hidden relative" ref={containerRef}>
+    <div className="flex flex-col md:flex-row h-[440px] bg-slate-950 border border-slate-900 rounded-xl overflow-hidden relative" ref={containerRef}>
       
+      {/* ── Top Floating Search & Filter Toolbar ── */}
+      <div className="absolute top-2.5 left-2.5 right-2.5 md:right-[252px] z-20 flex flex-wrap items-center gap-1.5 pointer-events-none">
+        <div className="pointer-events-auto flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/90 border border-slate-700/80 text-[11px] text-slate-200 backdrop-blur-md">
+          <Search className="w-3 h-3 text-slate-400" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Filter nodes..."
+            className="bg-transparent w-28 sm:w-36 focus:outline-none text-[11px] placeholder:text-slate-500"
+          />
+        </div>
+        <div className="pointer-events-auto flex flex-wrap gap-1">
+          {nodeTypes.slice(0, 5).map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => setTypeFilter(t)}
+              className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border transition-colors cursor-pointer ${
+                typeFilter === t
+                  ? "bg-orange-500/20 border-orange-500/50 text-orange-300"
+                  : "bg-slate-900/85 border-slate-800 text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+        <div className="pointer-events-auto ml-auto flex items-center gap-1 bg-slate-900/90 border border-slate-800 rounded-lg px-1.5 py-0.5 text-[10px] text-slate-300">
+          <button type="button" onClick={() => applyZoom(zoomRef.current - 0.2)} aria-label="Zoom out" className="p-0.5 hover:text-white cursor-pointer">
+            <ZoomOut className="w-3 h-3" />
+          </button>
+          <span className="font-mono px-1">{Math.round(zoomDisplay * 100)}%</span>
+          <button type="button" onClick={() => applyZoom(zoomRef.current + 0.2)} aria-label="Zoom in" className="p-0.5 hover:text-white cursor-pointer">
+            <ZoomIn className="w-3 h-3" />
+          </button>
+          <button type="button" onClick={() => applyZoom(1)} aria-label="Reset zoom" className="p-0.5 hover:text-white cursor-pointer">
+            <RotateCcw className="w-3 h-3" />
+          </button>
+        </div>
+      </div>
+
       {/* ── Canvas Visualizer ── */}
       <canvas
         ref={canvasRef}
@@ -420,7 +577,11 @@ export function InteractiveKnowledgeGraph({ wardId }: InteractiveKnowledgeGraphP
         onMouseDown={handleMouseDown}
         onMouseUp={handleMouseUp}
         onMouseLeave={handleMouseUp}
-        className="flex-1 cursor-grab active:cursor-grabbing h-full"
+        onWheel={handleWheel}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        className="flex-1 cursor-grab active:cursor-grabbing h-full touch-none"
       />
 
       {/* ── Right HUD Sidebar Overlay ── */}
@@ -430,74 +591,82 @@ export function InteractiveKnowledgeGraph({ wardId }: InteractiveKnowledgeGraphP
           <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-500/10 border border-orange-500/20 text-orange-400 font-bold">NetworkX</span>
         </div>
 
-        {/* Hover detail box */}
-        {!hoveredNode ? (
+        {/* Hover / Selected detail box */}
+        {!inspectedNode ? (
           <div className="flex-1 flex flex-col items-center justify-center text-center p-4 text-[10px] text-slate-500 border border-dashed border-slate-800 rounded-xl">
             <span className="text-xl mb-1.5">🖱️</span>
-            Hover over any node in the graph to inspect structural properties.
+            Hover, tap, or drag any node to inspect properties or fly to the live map.
           </div>
         ) : (
           <div className="flex-1 space-y-3 text-xs animate-fade-in">
             <div className="flex items-center gap-2">
-              <span className="text-xl">{hoveredNode.emoji}</span>
+              <span className="text-xl">{inspectedNode.emoji}</span>
               <div>
-                <h4 className="font-bold text-slate-200 leading-tight">{hoveredNode.name}</h4>
-                <span className="text-[9px] text-slate-500 font-semibold uppercase">{hoveredNode.type}</span>
+                <h4 className="font-bold text-slate-200 leading-tight">{inspectedNode.name}</h4>
+                <span className="text-[9px] text-slate-500 font-semibold uppercase">{inspectedNode.type}</span>
               </div>
             </div>
 
             <div className="bg-slate-950/40 p-2.5 rounded-lg border border-slate-800 text-[10px] space-y-1.5 font-mono">
-              {hoveredNode.type === "Ward" && (
+              {inspectedNode.type === "Ward" && (
                 <>
-                  <p><span className="text-slate-500">CITY:</span> {hoveredNode.props.city}</p>
-                  <p><span className="text-slate-500">NO:</span> {hoveredNode.props.ward_no}</p>
-                  <p><span className="text-slate-500">AQI:</span> {hoveredNode.props.aqi_current}</p>
-                  <p><span className="text-slate-500">RISK:</span> {hoveredNode.props.risk_score}</p>
+                  <p><span className="text-slate-500">CITY:</span> {inspectedNode.props.city}</p>
+                  <p><span className="text-slate-500">NO:</span> {inspectedNode.props.ward_no}</p>
+                  <p><span className="text-slate-500">AQI:</span> {inspectedNode.props.aqi_current}</p>
+                  <p><span className="text-slate-500">RISK:</span> {inspectedNode.props.risk_score}</p>
                 </>
               )}
-              {hoveredNode.type === "Industry" && (
+              {inspectedNode.type === "Industry" && (
                 <>
-                  <p><span className="text-slate-500">TYPE:</span> {hoveredNode.props.type}</p>
-                  <p><span className="text-slate-500">RISK INDEX:</span> {hoveredNode.props.risk_score}</p>
-                  <p><span className="text-slate-500">PERMIT:</span> <span className={hoveredNode.props.permit_valid ? "text-emerald-400" : "text-red-400"}>{hoveredNode.props.permit_valid ? "VALID" : "EXPIRED"}</span></p>
-                  <p><span className="text-slate-500">VIOLATIONS:</span> {hoveredNode.props.violation_count}</p>
+                  <p><span className="text-slate-500">TYPE:</span> {inspectedNode.props.type}</p>
+                  <p><span className="text-slate-500">RISK INDEX:</span> {inspectedNode.props.risk_score}</p>
+                  <p><span className="text-slate-500">PERMIT:</span> <span className={inspectedNode.props.permit_valid ? "text-emerald-400" : "text-red-400"}>{inspectedNode.props.permit_valid ? "VALID" : "EXPIRED"}</span></p>
+                  <p><span className="text-slate-500">VIOLATIONS:</span> {inspectedNode.props.violation_count}</p>
                 </>
               )}
-              {hoveredNode.type === "Stack" && (
+              {inspectedNode.type === "Stack" && (
                 <>
-                  <p><span className="text-slate-500">HEIGHT:</span> {hoveredNode.props.height}m</p>
-                  <p><span className="text-slate-500">DIAMETER:</span> {hoveredNode.props.diameter}m</p>
-                  <p><span className="text-slate-500">PM2.5:</span> {hoveredNode.props.pm25_mg_nm3} mg/Nm³</p>
-                  <p><span className="text-slate-500">CEMS STATUS:</span> <span className={hoveredNode.props.cems_active ? "text-emerald-400" : "text-red-400"}>{hoveredNode.props.cems_active ? "ONLINE" : "OFFLINE"}</span></p>
+                  <p><span className="text-slate-500">HEIGHT:</span> {inspectedNode.props.height}m</p>
+                  <p><span className="text-slate-500">DIAMETER:</span> {inspectedNode.props.diameter}m</p>
+                  <p><span className="text-slate-500">PM2.5:</span> {inspectedNode.props.pm25_mg_nm3} mg/Nm³</p>
+                  <p><span className="text-slate-500">CEMS STATUS:</span> <span className={inspectedNode.props.cems_active ? "text-emerald-400" : "text-red-400"}>{inspectedNode.props.cems_active ? "ONLINE" : "OFFLINE"}</span></p>
                 </>
               )}
-              {hoveredNode.type === "Violation" && (
+              {inspectedNode.type === "Violation" && (
                 <>
-                  <p><span className="text-slate-500">POLLUTANT:</span> {hoveredNode.props.pollutant || "N/A"}</p>
-                  <p><span className="text-slate-500">MEASURED:</span> {hoveredNode.props.measured_value || 0} ug/m³</p>
-                  <p><span className="text-slate-500">LIMIT:</span> {hoveredNode.props.regulatory_limit || 0} ug/m³</p>
-                  {hoveredNode.props.measured_value !== undefined && hoveredNode.props.regulatory_limit !== undefined && (
+                  <p><span className="text-slate-500">POLLUTANT:</span> {inspectedNode.props.pollutant || "N/A"}</p>
+                  <p><span className="text-slate-500">MEASURED:</span> {inspectedNode.props.measured_value || 0} ug/m³</p>
+                  <p><span className="text-slate-500">LIMIT:</span> {inspectedNode.props.regulatory_limit || 0} ug/m³</p>
+                  {inspectedNode.props.measured_value !== undefined && inspectedNode.props.regulatory_limit !== undefined && (
                     <p className="text-orange-400 mt-1 whitespace-pre-wrap leading-normal font-sans">
-                      Warning threshold violated by {(hoveredNode.props.measured_value - hoveredNode.props.regulatory_limit).toFixed(1)} units.
+                      Warning threshold violated by {(inspectedNode.props.measured_value - inspectedNode.props.regulatory_limit).toFixed(1)} units.
                     </p>
                   )}
                 </>
               )}
-              {hoveredNode.type === "EnforcementAction" && (
+              {inspectedNode.type === "EnforcementAction" && (
                 <>
-                  <p><span className="text-slate-500">ACTION:</span> {hoveredNode.props.action_type}</p>
-                  <p><span className="text-slate-500">SEVERITY:</span> {hoveredNode.props.severity}</p>
-                  <p><span className="text-slate-500">AUTHORITY:</span> {hoveredNode.props.enforcing_authority}</p>
+                  <p><span className="text-slate-500">ACTION:</span> {inspectedNode.props.action_type}</p>
+                  <p><span className="text-slate-500">SEVERITY:</span> {inspectedNode.props.severity}</p>
+                  <p><span className="text-slate-500">AUTHORITY:</span> {inspectedNode.props.enforcing_authority}</p>
                 </>
               )}
-              {hoveredNode.type === "Outcome" && (
+              {inspectedNode.type === "Outcome" && (
                 <>
-                  <p><span className="text-slate-500">EFFECT:</span> {hoveredNode.props.aqi_drop_effect}</p>
-                  <p><span className="text-slate-500">P-VALUE:</span> {hoveredNode.props.causal_p_value}</p>
-                  <p><span className="text-slate-500">SAVINGS:</span> ₹ {hoveredNode.props.health_savings_lakhs} Lakhs</p>
+                  <p><span className="text-slate-500">EFFECT:</span> {inspectedNode.props.aqi_drop_effect}</p>
+                  <p><span className="text-slate-500">P-VALUE:</span> {inspectedNode.props.causal_p_value}</p>
+                  <p><span className="text-slate-500">SAVINGS:</span> ₹ {inspectedNode.props.health_savings_lakhs} Lakhs</p>
                 </>
               )}
             </div>
+
+            <Link
+              href={`/dashboard?city=${encodeURIComponent(inspectedCity)}&ward_id=${wardId}`}
+              className="w-full py-1.5 px-2.5 rounded-lg bg-orange-500/15 hover:bg-orange-500/25 border border-orange-500/35 text-orange-300 text-[10px] font-bold flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <MapPin className="w-3 h-3" />
+              <span>Inspect on Live Map →</span>
+            </Link>
           </div>
         )}
 
@@ -506,7 +675,9 @@ export function InteractiveKnowledgeGraph({ wardId }: InteractiveKnowledgeGraphP
           <div className="border-t border-slate-800 pt-3 text-[10px] text-slate-500 space-y-1">
             <div className="flex justify-between">
               <span>Total Wards:</span>
-              <span className="font-bold text-slate-300">1</span>
+              <span className="font-bold text-slate-300">
+                {graphData.summary.total_wards ?? (graphData.nodes?.filter((n: any) => n.type === "Ward").length || 1)}
+              </span>
             </div>
             <div className="flex justify-between">
               <span>Monitored Industries:</span>

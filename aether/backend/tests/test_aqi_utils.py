@@ -1,4 +1,4 @@
-﻿"""
+"""
 Unit tests for AQI utility functions.
 Tests the canonical aqi_to_category, idw_interpolate, and haversine_km.
 """
@@ -37,11 +37,40 @@ class TestAqiToCategory:
     def test_zero_is_good(self):
         assert aqi_to_category(0) == "Good"
 
+    def test_fractional_boundaries_do_not_jump_to_severe(self):
+        assert aqi_to_category(50.5) == "Satisfactory"
+        assert aqi_to_category(100.4) == "Moderate"
+        assert aqi_to_category(200.6) == "Poor"
+        assert aqi_to_category(300.5) == "Very Poor"
+
+
+class TestComputeIndianAqi:
+    def test_fractional_pm25_is_continuous(self):
+        from app.utils.aqi_utils import compute_indian_aqi
+
+        aqi, cat = compute_indian_aqi(pm25=30.5)
+        assert 50.0 <= aqi <= 52.0
+        assert cat == "Satisfactory"
+
+    def test_zero_pm25_returns_zero_good(self):
+        from app.utils.aqi_utils import compute_indian_aqi
+
+        aqi, cat = compute_indian_aqi(pm25=0.0)
+        assert aqi == 0.0
+        assert cat == "Good"
+
+    def test_gaseous_pollutants_supported(self):
+        from app.utils.aqi_utils import compute_indian_aqi
+
+        aqi, cat = compute_indian_aqi(no2=180.0)
+        assert aqi == 200.0
+        assert cat == "Moderate"
+
 
 class TestIdwInterpolate:
     def test_empty_points_returns_default(self):
         result = idw_interpolate(22.5, 88.35, [])
-        assert result == 150.0
+        assert result is None
 
     def test_single_point_returns_that_value(self):
         result = idw_interpolate(22.5, 88.35, [(22.5, 88.35, 200.0)])

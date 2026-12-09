@@ -33,6 +33,19 @@ export const enforcementApi = {
       body: JSON.stringify({ status, ...evidence }),
     }),
 
+  escalateEnforcement: (
+    actionId: number,
+    reason?: string,
+    reassignTo?: string
+  ) =>
+    apiFetch<{ status: string; id: number; priority_score: number; reassign_to?: string | null }>(
+      `/api/enforcement/${actionId}/escalate`,
+      {
+        method: "POST",
+        body: JSON.stringify({ reason, reassign_to: reassignTo }),
+      }
+    ),
+
   approveDecree: (data: {
     ward_id: number;
     city: string;

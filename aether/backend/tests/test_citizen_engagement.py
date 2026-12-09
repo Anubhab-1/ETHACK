@@ -28,6 +28,14 @@ def test_citizen_report_photo_and_status(client, db):
     db.add(ward)
     db.commit()
 
+    # Sign up as a citizen first (POST /api/reports requires auth)
+    signup_res = client.post(
+        "/api/auth/signup",
+        json={"name": "Test Reporter", "email": "reporter@example.com", "password": "strong-reporter-pass"},
+    )
+    assert signup_res.status_code == 201
+    token = signup_res.json()["access_token"]
+
     # Submit a citizen report via API
     report_payload = {
         "ward_id": ward.id,
@@ -41,7 +49,11 @@ def test_citizen_report_photo_and_status(client, db):
         "photo_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADIAAAAyCAYAAAAeP4ix..."
     }
     
-    response = client.post("/api/reports", json=report_payload)
+    response = client.post(
+        "/api/reports",
+        json=report_payload,
+        headers={"Authorization": f"Bearer {token}"},
+    )
     assert response.status_code == 200
     data = response.json()
     assert data["reporter_name"] == "Test Reporter"
@@ -114,7 +126,14 @@ def test_citizen_alert_subscription_and_eval(client, db):
         "language": "bn",
         "notify_level": "poor"
     }
-    sub_response = client.post("/api/citizen/subscribe", json=sub_payload)
+    from app.api.auth import create_access_token
+
+    tok = create_access_token("sub@citizen.org", "citizen", "Subscriber")
+    sub_response = client.post(
+        "/api/citizen/subscribe",
+        json=sub_payload,
+        headers={"Authorization": f"Bearer {tok}"},
+    )
     assert sub_response.status_code == 200
     sub_data = sub_response.json()
     assert sub_data["phone_number"] == "+919999999999"

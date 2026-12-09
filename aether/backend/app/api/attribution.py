@@ -3,15 +3,22 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
+from typing import Optional
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Header, HTTPException, Query
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.api.auth import decode_access_token, require_role
+from app.api.auth import (
+    _extract_token,
+    _hydrate_user_from_db,
+    decode_access_token,
+    require_role,
+)
 from app.config import get_settings
 from app.database import get_db
-from app.models import Attribution, AuditEvent, EnforcementAction, Ward
+from app.models import Attribution, AuditEvent, EnforcementAction, Reading, Station, Ward
 from app.services.audit import record_audit_event
 from app.schemas import (
     AttributionResponse,
@@ -160,8 +167,52 @@ def get_enforcement_queue(
         .all()
     )
 
+    city_stations = db.query(Station).filter(Station.city == city, Station.active.is_(True)).all()
+
+    def _nearest_station_id(ward_obj: Optional[Ward], ward_id_val: int) -> Optional[int]:
+        for st in city_stations:
+            if st.ward_id == ward_id_val:
+                return st.id
+        if ward_obj and city_stations:
+            best = min(
+                city_stations,
+                key=lambda s: (s.lat - ward_obj.lat) ** 2 + (s.lon - ward_obj.lon) ** 2,
+            )
+            return best.id
+        return city_stations[0].id if city_stations else None
+
+    def _aqi_near(station_id: Optional[int], target_dt: Optional[datetime]) -> Optional[float]:
+        if station_id is None or target_dt is None:
+            return None
+        row = (
+            db.query(Reading.aqi)
+            .filter(
+                Reading.station_id == station_id,
+                Reading.aqi.isnot(None),
+                Reading.measured_at <= target_dt + timedelta(hours=6),
+            )
+            .order_by(Reading.measured_at.desc())
+            .first()
+        )
+        return round(float(row[0]), 1) if row and row[0] is not None else None
+
     result = []
     for a, ward in rows:
+        before_aqi: Optional[float] = None
+        after_aqi: Optional[float] = None
+        aqi_delta: Optional[float] = None
+        if a.resolved_at is not None:
+            st_id = _nearest_station_id(ward, a.ward_id)
+            before_aqi = _aqi_near(st_id, a.created_at)
+            after_aqi = _aqi_near(st_id, a.resolved_at)
+            if before_aqi is not None and after_aqi is not None:
+                aqi_delta = round(after_aqi - before_aqi, 1)
+
+        age_hours = 0.0
+        if a.created_at:
+            age_hours = max(0.0, round((datetime.utcnow() - a.created_at).total_seconds() / 3600.0, 1))
+        sla_breached = bool(a.status in ("open", "acknowledged") and age_hours >= 4.0)
+
         result.append(
             {
                 "id": a.id,
@@ -183,10 +234,71 @@ def get_enforcement_queue(
                 if a.acknowledged_at
                 else None,
                 "resolved_at": a.resolved_at.isoformat() if a.resolved_at else None,
+                "before_aqi": before_aqi,
+                "after_aqi": after_aqi,
+                "aqi_delta": aqi_delta,
+                "age_hours": age_hours,
+                "sla_breached": sla_breached,
             }
         )
 
     return result
+
+
+class EnforcementEscalateIn(BaseModel):
+    reason: Optional[str] = None
+    reassign_to: Optional[str] = None
+
+
+@router.post("/enforcement/{action_id}/escalate")
+def escalate_enforcement_action(
+    action_id: int,
+    payload: EnforcementEscalateIn,
+    db: Session = Depends(get_db),
+    _user=Depends(require_role("field_officer", "ward_official", "commissioner", "admin")),
+):
+    """Escalate priority and optionally reassign an overdue enforcement directive."""
+    action = db.query(EnforcementAction).filter(EnforcementAction.id == action_id).first()
+    if not action:
+        raise HTTPException(status_code=404, detail="Enforcement action not found")
+    if action.status == "resolved":
+        raise HTTPException(status_code=400, detail="Cannot escalate a resolved action")
+
+    action.priority_score = min(100.0, round(float(action.priority_score or 50.0) + 15.0, 1))
+    note_parts = []
+    if payload.reassign_to:
+        note_parts.append(f"Reassigned to {payload.reassign_to.strip()}")
+    if payload.reason:
+        note_parts.append(f"SLA escalation: {payload.reason.strip()}")
+    if note_parts:
+        prefix = f"{action.evidence_notes}\n" if action.evidence_notes else ""
+        action.evidence_notes = f"{prefix}[{datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}] " + " · ".join(note_parts)
+
+    db.commit()
+    db.refresh(action)
+
+    actor = _user.get("sub", "official") if isinstance(_user, dict) else "official"
+    role = _user.get("role", "official") if isinstance(_user, dict) else "official"
+    record_audit_event(
+        db,
+        actor_username=actor,
+        actor_role=role,
+        action="enforcement.escalated",
+        entity_type="enforcement_action",
+        entity_id=action.id,
+        details={
+            "priority_score": action.priority_score,
+            "reassign_to": payload.reassign_to,
+            "reason": payload.reason,
+        },
+        commit=True,
+    )
+    return {
+        "status": "escalated",
+        "id": action.id,
+        "priority_score": action.priority_score,
+        "reassign_to": payload.reassign_to,
+    }
 
 
 @router.post("/enforcement/approve-decree", response_model=EnforcementActionOut)
@@ -343,21 +455,27 @@ def update_enforcement_status(
 
 
 def _verify_admin_or_commissioner(
-    authorization: str | None, x_admin_key: str | None
+    authorization: str | None,
+    x_admin_key: str | None,
+    aether_session: str | None = None,
+    db: Session | None = None,
 ) -> None:
-    """Allow either a Commissioner Bearer token or a valid X-Admin-Key header."""
-    if authorization and authorization.lower().startswith("bearer "):
-        user = decode_access_token(authorization.split(" ", 1)[1].strip())
+    """Allow a Commissioner (Bearer token or httpOnly session cookie) or a valid X-Admin-Key."""
+    settings = get_settings()
+    if settings.admin_key and x_admin_key and x_admin_key == settings.admin_key:
+        return
+    raw_token = _extract_token(authorization, aether_session)
+    if raw_token:
+        user = decode_access_token(raw_token)
+        if db is not None:
+            user = _hydrate_user_from_db(user, db)
         if user.get("role") != "commissioner":
             raise HTTPException(
                 status_code=403,
                 detail="Requires commissioner role",
             )
         return
-    settings = get_settings()
-    if settings.admin_key and x_admin_key and x_admin_key == settings.admin_key:
-        return
-    raise HTTPException(status_code=403, detail="Forbidden: Commissioner token or X-Admin-Key required")
+    raise HTTPException(status_code=403, detail="Forbidden: Commissioner session or X-Admin-Key required")
 
 
 @router.post("/enforcement/{action_id}/broadcast")
@@ -365,10 +483,11 @@ def broadcast_alerts(
     action_id: int,
     db: Session = Depends(get_db),
     authorization: str | None = Header(None),
+    aether_session: str | None = Cookie(None),
     x_admin_key: str | None = Header(None, alias="X-Admin-Key"),
 ):
     """Broadcast localized alerts to residents in the ward and persist a NotificationLog."""
-    _verify_admin_or_commissioner(authorization, x_admin_key)
+    _verify_admin_or_commissioner(authorization, x_admin_key, aether_session, db)
     import requests
     from app.models import CitizenAlertSubscription, NotificationLog, Ward
     from app.services.attributor import get_current_aqi_for_ward
@@ -452,7 +571,12 @@ def broadcast_alerts(
 
 
 @router.get("/enforcement/notifications")
-def list_notifications(city: str = Query("Kolkata"), limit: int = Query(20, le=50), db: Session = Depends(get_db)):
+def list_notifications(
+    city: str = Query("Kolkata"),
+    limit: int = Query(20, le=50),
+    db: Session = Depends(get_db),
+    _user: dict = Depends(require_role("commissioner", "field_officer")),
+):
     """Return real persisted NotificationLog audit records for a city."""
     from app.models import NotificationLog, Ward
 
@@ -487,10 +611,11 @@ def confirm_alert_receipt(
     action_id: int,
     db: Session = Depends(get_db),
     authorization: str | None = Header(None),
+    aether_session: str | None = Cookie(None),
     x_admin_key: str | None = Header(None, alias="X-Admin-Key"),
 ):
     """Record a citizen confirming receipt of alert."""
-    _verify_admin_or_commissioner(authorization, x_admin_key)
+    _verify_admin_or_commissioner(authorization, x_admin_key, aether_session, db)
     action = (
         db.query(EnforcementAction).filter(EnforcementAction.id == action_id).first()
     )
@@ -565,9 +690,10 @@ def recompute_queue(
     city: str = Query("Kolkata"),
     db: Session = Depends(get_db),
     authorization: str | None = Header(None),
+    aether_session: str | None = Cookie(None),
     x_admin_key: str | None = Header(None, alias="X-Admin-Key"),
 ):
-    _verify_admin_or_commissioner(authorization, x_admin_key)
+    _verify_admin_or_commissioner(authorization, x_admin_key, aether_session, db)
     """
     Trigger an async recompute of the enforcement priority queue for all wards.
     Returns 202 Accepted immediately; computation runs in the background.
@@ -591,8 +717,30 @@ def recompute_queue(
     }
 
 
+@router.post("/admin/refresh")
+def trigger_external_refresh(
+    city: str = Query("Kolkata"),
+    db: Session = Depends(get_db),
+    authorization: str | None = Header(None),
+    aether_session: str | None = Cookie(None),
+    x_admin_key: str | None = Header(None, alias="X-Admin-Key"),
+):
+    """Protected external-cron endpoint to refresh WAQI/weather data without relying on in-process sleep."""
+    _verify_admin_or_commissioner(authorization, x_admin_key, aether_session, db)
+    from app.api.aqi import clear_aqi_cache
+    from app.scripts.refresh_data import refresh_city_data
+
+    res = refresh_city_data(city, db)
+    clear_aqi_cache()
+    return {"status": "ok", "city": city, "result": res}
+
+
 @router.get("/enforcement/{action_id}/notice/export")
-def export_enforcement_notice(action_id: int, db: Session = Depends(get_db)):
+def export_enforcement_notice(
+    action_id: int,
+    db: Session = Depends(get_db),
+    _user: dict = Depends(require_role("commissioner", "field_officer")),
+):
     """
     Generate and export a beautifully formatted HTML Show-Cause Notice
     under Section 31A of the Air (Prevention and Control of Pollution) Act, 1981.
@@ -771,7 +919,7 @@ def export_enforcement_notice(action_id: int, db: Session = Depends(get_db)):
         </div>
 
         <div class="notice-title">
-            Show-Cause Notice under Section 31A of the Air (Prevention and Control of Pollution) Act, 1981
+            DRAFT — Demonstration / Template Notice · Section 31A of the Air (Prevention and Control of Pollution) Act, 1981
         </div>
 
         <div class="notice-body">

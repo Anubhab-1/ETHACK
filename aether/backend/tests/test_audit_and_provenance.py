@@ -59,8 +59,14 @@ def test_audit_trail_and_decree_signoff(client, db):
     assert "enforcement.decree_approved" in actions
     assert "enforcement.status_changed" in actions
 
-    # Printable notice includes signed_by and Audit Digest
-    res_notice = client.get(f"/api/enforcement/{action_id}/notice/export")
+    # Printable notice requires official auth and includes signed_by and Audit Digest
+    res_notice_unauth = client.get(f"/api/enforcement/{action_id}/notice/export")
+    assert res_notice_unauth.status_code == 401
+
+    res_notice = client.get(
+        f"/api/enforcement/{action_id}/notice/export",
+        headers={"Authorization": f"Bearer {comm_token}"},
+    )
     assert res_notice.status_code == 200
     assert "comm@aether.gov.in" in res_notice.text
     assert "Audit Digest:" in res_notice.text

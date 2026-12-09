@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo } from "react";
+import { Fragment, useEffect, useMemo } from "react";
 import L from "leaflet";
 import { MapContainer, TileLayer, Polyline, Marker, Popup, Tooltip, useMap } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
@@ -78,11 +78,26 @@ export function DispatchRouteMap({
     [routes]
   );
 
+  const iconMap = useMemo(() => {
+    const map = new Map<string, L.DivIcon>();
+    activeRoutes.forEach((r, rIdx) => {
+      const color = ROUTE_COLORS[rIdx % ROUTE_COLORS.length];
+      r.stops.forEach((_, idx) => {
+        const key = `${idx + 1}-${color}`;
+        if (!map.has(key)) {
+          map.set(key, makeNumberedIcon(idx + 1, color));
+        }
+      });
+    });
+    return map;
+  }, [activeRoutes]);
+
   return (
     <div className="rounded-xl overflow-hidden border border-white/10 h-[300px] w-full relative">
       <MapContainer
         center={center}
         zoom={12}
+        preferCanvas={true}
         zoomControl={false}
         style={{ height: "100%", width: "100%", background: "#0d1117" }}
       >
@@ -100,7 +115,7 @@ export function DispatchRouteMap({
             .map((s) => [s.lat, s.lon]);
 
           return (
-            <div key={`unit-${r.inspector_id}`}>
+            <Fragment key={`unit-${r.inspector_id}`}>
               {positions.length >= 2 && (
                 <Polyline
                   positions={positions}
@@ -116,7 +131,7 @@ export function DispatchRouteMap({
                 <Marker
                   key={`stop-${r.inspector_id}-${stop.site_id}-${idx}`}
                   position={[stop.lat, stop.lon]}
-                  icon={makeNumberedIcon(idx + 1, color)}
+                  icon={iconMap.get(`${idx + 1}-${color}`)}
                 >
                   <Tooltip direction="top" offset={[0, -10]} opacity={0.95}>
                     <div className="text-xs font-medium">
@@ -135,7 +150,7 @@ export function DispatchRouteMap({
                   </Popup>
                 </Marker>
               ))}
-            </div>
+            </Fragment>
           );
         })}
       </MapContainer>

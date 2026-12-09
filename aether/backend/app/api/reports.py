@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import List
+from typing import List, Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.auth import get_current_user, get_optional_user, require_role
 from app.database import get_db
-from app.models import CitizenReport, EnforcementAction, Ward
+from app.models import CitizenReport, EnforcementAction, ReportUpvote, User, Ward
+from app.services.audit import record_audit_event
 from app.schemas import (
     CitizenReportIn,
     CitizenReportOut,
@@ -29,7 +32,10 @@ _MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 
 
 @router.post("/reports/upload-photo")
-async def upload_report_photo(file: UploadFile = File(...)):
+async def upload_report_photo(
+    file: UploadFile = File(...),
+    _user: dict = Depends(get_current_user),
+):
     """Upload a citizen incident photo (JPEG/PNG/WebP, max 5 MB) and return its served URL."""
     ext = _ALLOWED_IMAGE_TYPES.get((file.content_type or "").lower())
     if not ext:
@@ -45,48 +51,113 @@ async def upload_report_photo(file: UploadFile = File(...)):
             detail="Image exceeds the 5 MB upload limit.",
         )
 
-    from app.services.storage import store_report_image
+    from app.services.storage import sanitize_and_validate_image, store_report_image
+
+    try:
+        clean_contents, sha256_digest, exif_stripped = sanitize_and_validate_image(
+            contents, file.content_type or "image/jpeg"
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
     photo_url = store_report_image(
-        contents=contents,
+        contents=clean_contents,
         ext=ext,
         content_type=file.content_type or "image/jpeg",
     )
-    return {"photo_url": photo_url, "size_bytes": len(contents)}
+    return {
+        "photo_url": photo_url,
+        "size_bytes": len(clean_contents),
+        "sha256": sha256_digest,
+        "exif_stripped": exif_stripped,
+    }
+
+
+def _resolve_db_user(db: Session, user_claims: Optional[dict]) -> Optional[User]:
+    if not user_claims:
+        return None
+    email = str(user_claims.get("sub", "")).strip().lower()
+    if not email:
+        return None
+    return db.query(User).filter(User.email == email, User.is_active.is_(True)).first()
 
 
 @router.get("/reports", response_model=List[CitizenReportOut])
 def get_reports(
     city: str = Query("Kolkata"),
     limit: int = Query(50, le=100),
+    mine: bool = Query(False),
+    user: Optional[dict] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
-    """Retrieve all citizen reports for a given city."""
-    # Outer join with Ward to get ward name
-    results = (
+    """Retrieve non-deleted citizen reports for a given city."""
+    db_user = _resolve_db_user(db, user)
+    if mine and not db_user:
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+    query = (
         db.query(CitizenReport, Ward.name.label("ward_name"))
         .outerjoin(Ward, CitizenReport.ward_id == Ward.id)
-        .filter(CitizenReport.city == city)
-        .order_by(CitizenReport.created_at.desc())
-        .limit(limit)
-        .all()
+        .filter(CitizenReport.city == city, CitizenReport.deleted_at.is_(None))
     )
+    if mine and db_user:
+        query = query.filter(CitizenReport.user_id == db_user.id)
+
+    results = query.order_by(CitizenReport.created_at.desc()).limit(limit).all()
+
+    upvoted_ids: set[int] = set()
+    if db_user and results:
+        report_ids = [r.id for r, _ in results]
+        upvoted_ids = {
+            row[0]
+            for row in db.query(ReportUpvote.report_id)
+            .filter(ReportUpvote.user_id == db_user.id, ReportUpvote.report_id.in_(report_ids))
+            .all()
+        }
 
     reports = []
     for report, ward_name in results:
         out = CitizenReportOut.model_validate(report)
         out.ward_name = ward_name or f"Ward #{report.ward_id}"
+        out.user_has_upvoted = report.id in upvoted_ids
         reports.append(out)
 
     return reports
 
 
 @router.post("/reports", response_model=CitizenReportOut)
-def create_report(report_in: CitizenReportIn, db: Session = Depends(get_db)):
-    """Create a new citizen report and automatically escalate if severity is high."""
+def create_report(
+    report_in: CitizenReportIn,
+    user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Create a new citizen report (authenticated) and escalate if severity is high."""
+    db_user = _resolve_db_user(db, user)
+    if not db_user:
+        raise HTTPException(status_code=401, detail="Authentication required")
+
     ward = db.query(Ward).filter(Ward.id == report_in.ward_id).first()
     if not ward:
         raise HTTPException(status_code=404, detail="Ward not found")
+
+    if db_user.role == "citizen":
+        from datetime import timedelta
+
+        day_ago = datetime.now(timezone.utc) - timedelta(hours=24)
+        recent_count = (
+            db.query(CitizenReport)
+            .filter(
+                CitizenReport.user_id == db_user.id,
+                CitizenReport.created_at >= day_ago,
+                CitizenReport.deleted_at.is_(None),
+            )
+            .count()
+        )
+        if recent_count >= 10:
+            raise HTTPException(
+                status_code=429,
+                detail="Daily citizen report limit reached (10 per 24 hours).",
+            )
 
     new_report = CitizenReport(
         ward_id=report_in.ward_id,
@@ -100,6 +171,7 @@ def create_report(report_in: CitizenReportIn, db: Session = Depends(get_db)):
         status="pending",
         upvote_count=0,
         photo_url=report_in.photo_url,
+        user_id=db_user.id,
         created_at=datetime.now(timezone.utc),
     )
 
@@ -107,8 +179,9 @@ def create_report(report_in: CitizenReportIn, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(new_report)
 
-    # Escalation Logic: If severity is high or critical, auto-trigger a municipal action
-    if report_in.severity.lower() in ("high", "critical"):
+    # Escalation Logic: Auto-trigger municipal action immediately only for official-submitted reports;
+    # citizen reports escalate upon community corroboration (5+ distinct user upvotes) or officer review.
+    if db_user.role in ("commissioner", "field_officer") and report_in.severity.lower() in ("high", "critical"):
         # Check if an open enforcement action already exists for this ward and type
         existing = (
             db.query(EnforcementAction)
@@ -147,31 +220,115 @@ def create_report(report_in: CitizenReportIn, db: Session = Depends(get_db)):
 
 
 @router.get("/reports/{report_id}", response_model=CitizenReportOut)
-def get_report_by_id(report_id: int, db: Session = Depends(get_db)):
-    """Retrieve details and status for a specific citizen report."""
+def get_report_by_id(
+    report_id: int,
+    user: Optional[dict] = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+):
+    """Retrieve details and status for a specific non-deleted citizen report."""
     result = (
         db.query(CitizenReport, Ward.name.label("ward_name"))
         .outerjoin(Ward, CitizenReport.ward_id == Ward.id)
-        .filter(CitizenReport.id == report_id)
+        .filter(CitizenReport.id == report_id, CitizenReport.deleted_at.is_(None))
         .first()
     )
     if not result:
         raise HTTPException(status_code=404, detail="Report not found")
 
     report, ward_name = result
+    db_user = _resolve_db_user(db, user)
+    upvoted = False
+    if db_user:
+        upvoted = (
+            db.query(ReportUpvote)
+            .filter(ReportUpvote.user_id == db_user.id, ReportUpvote.report_id == report.id)
+            .first()
+            is not None
+        )
+
     out = CitizenReportOut.model_validate(report)
     out.ward_name = ward_name or f"Ward #{report.ward_id}"
+    out.user_has_upvoted = upvoted
     return out
 
 
-@router.post("/reports/{report_id}/upvote", response_model=CitizenReportOut)
-def upvote_report(report_id: int, db: Session = Depends(get_db)):
-    """Upvote a citizen report and auto-escalate if it reaches 5 upvotes."""
-    report = db.query(CitizenReport).filter(CitizenReport.id == report_id).first()
+@router.delete("/reports/{report_id}")
+def delete_report(
+    report_id: int,
+    user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Soft-delete a citizen report (owner or official; legacy unowned reports by officials only)."""
+    db_user = _resolve_db_user(db, user)
+    if not db_user:
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+    report = (
+        db.query(CitizenReport)
+        .filter(CitizenReport.id == report_id, CitizenReport.deleted_at.is_(None))
+        .first()
+    )
     if not report:
         raise HTTPException(status_code=404, detail="Report not found")
 
-    report.upvote_count += 1
+    is_official = db_user.role in ("commissioner", "field_officer")
+    if report.user_id is None:
+        if not is_official:
+            raise HTTPException(status_code=403, detail="Only officials can delete legacy reports.")
+    elif report.user_id != db_user.id and not is_official:
+        raise HTTPException(status_code=403, detail="You do not have permission to delete this report.")
+
+    report.deleted_at = datetime.now(timezone.utc)
+    report.deleted_by = db_user.id
+    record_audit_event(
+        db,
+        actor_username=db_user.email,
+        actor_role=db_user.role,
+        action="report.deleted",
+        entity_type="citizen_report",
+        entity_id=report.id,
+        city=report.city,
+        details={"had_owner": report.user_id is not None, "owner_id": report.user_id},
+        commit=False,
+    )
+    db.commit()
+    return {"status": "deleted", "id": report.id}
+
+
+@router.post("/reports/{report_id}/upvote", response_model=CitizenReportOut)
+def upvote_report(
+    report_id: int,
+    user: dict = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Upvote a citizen report (one per authenticated user) and auto-escalate at 5 upvotes."""
+    db_user = _resolve_db_user(db, user)
+    if not db_user:
+        raise HTTPException(status_code=401, detail="Authentication required")
+
+    report = (
+        db.query(CitizenReport)
+        .filter(CitizenReport.id == report_id, CitizenReport.deleted_at.is_(None))
+        .first()
+    )
+    if not report:
+        raise HTTPException(status_code=404, detail="Report not found")
+
+    existing_vote = (
+        db.query(ReportUpvote)
+        .filter(ReportUpvote.user_id == db_user.id, ReportUpvote.report_id == report.id)
+        .first()
+    )
+    if existing_vote:
+        raise HTTPException(status_code=409, detail="You have already upvoted this report.")
+
+    try:
+        db.add(ReportUpvote(user_id=db_user.id, report_id=report.id))
+        report.upvote_count += 1
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="You have already upvoted this report.")
 
     # Check if report has crossed verification threshold (5 upvotes)
     if report.upvote_count >= 5 and report.status == "pending":
@@ -221,6 +378,7 @@ def upvote_report(report_id: int, db: Session = Depends(get_db)):
     ward = db.query(Ward).filter(Ward.id == report.ward_id).first()
     out = CitizenReportOut.model_validate(report)
     out.ward_name = ward.name if ward else f"Ward #{report.ward_id}"
+    out.user_has_upvoted = True
     return out
 
 
@@ -237,7 +395,10 @@ def get_evidence_package(
 
 
 @router.post("/reports/inspector-routes")
-def post_inspector_routes(payload: InspectorRoutesInput):
+def post_inspector_routes(
+    payload: InspectorRoutesInput,
+    _user: dict = Depends(require_role("commissioner", "field_officer")),
+):
     """
     Optimize routing for inspector dispatch using Google OR-Tools VRP.
     Payload takes: locations (list of dict with lat, lon, id, priority),
@@ -252,7 +413,11 @@ def post_inspector_routes(payload: InspectorRoutesInput):
 
 
 @router.post("/reports/legal-query")
-def post_legal_query(payload: LegalQueryInput, db: Session = Depends(get_db)):
+def post_legal_query(
+    payload: LegalQueryInput,
+    db: Session = Depends(get_db),
+    _user: dict = Depends(get_current_user),
+):
     """Query regulatory frameworks (Air Act, CPCB, NGT) using TF-IDF RAG."""
     from app.services.rag_legal import query_legal
 

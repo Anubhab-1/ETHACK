@@ -165,7 +165,13 @@ class TestEnforcementEndpoints:
 
 class TestAgentsEndpoints:
     def test_agents_simulation_basic(self, client):
-        resp = client.post("/api/agents/simulation?ward_id=1")
+        from app.api.auth import create_access_token
+
+        tok = create_access_token("comm@aether.cv", "commissioner", "Commissioner")
+        resp = client.post(
+            "/api/agents/simulation?ward_id=1",
+            headers={"Authorization": f"Bearer {tok}"},
+        )
         assert resp.status_code == 200
         data = resp.json()
         assert data["ward_id"] == 1
@@ -176,7 +182,13 @@ class TestAgentsEndpoints:
         assert "constitutional_checks" in data
 
     def test_agents_simulation_nonexistent_ward(self, client):
-        resp = client.post("/api/agents/simulation?ward_id=99999")
+        from app.api.auth import create_access_token
+
+        tok = create_access_token("comm@aether.cv", "commissioner", "Commissioner")
+        resp = client.post(
+            "/api/agents/simulation?ward_id=99999",
+            headers={"Authorization": f"Bearer {tok}"},
+        )
         assert resp.status_code == 404
 
     def test_advanced_deliberation(self, client):
@@ -200,8 +212,9 @@ class TestModelingEndpoints:
         from app.services import forecaster
 
         # Seed additional historical data to satisfy train_model requirements
-        base_time = datetime.now(timezone.utc) - timedelta(hours=120)
-        for i in range(120):
+        # (48h lag warm-up + 72h target horizon + >=20 rows for 3-way split)
+        base_time = datetime.now(timezone.utc) - timedelta(hours=180)
+        for i in range(180):
             dt = base_time + timedelta(hours=i)
             aqi_value = 120 + 20 * math.sin(i / 6.0) + random.uniform(-5, 5)
             reading = Reading(
@@ -217,7 +230,7 @@ class TestModelingEndpoints:
                 category="Moderate",
             )
             seeded_db.add(reading)
-        for i in range(120):
+        for i in range(180):
             dt = base_time + timedelta(hours=i)
             weather = Weather(
                 city="Kolkata",
@@ -233,7 +246,13 @@ class TestModelingEndpoints:
 
         monkeypatch.setattr(forecaster, "MODEL_PATH", tmp_path)
 
-        resp = client.post("/api/forecast/train?city=Kolkata")
+        from app.api.auth import create_access_token
+
+        tok = create_access_token("comm@aether.cv", "commissioner", "Commissioner")
+        resp = client.post(
+            "/api/forecast/train?city=Kolkata",
+            headers={"Authorization": f"Bearer {tok}"},
+        )
         assert resp.status_code == 200
         data = resp.json()
         assert data["city"] == "Kolkata"
@@ -241,7 +260,7 @@ class TestModelingEndpoints:
         assert data["status"] in {"queued", "running", "completed"}
 
         job_id = data["job_id"]
-        deadline = time.time() + 10
+        deadline = time.time() + 30
         while time.time() < deadline:
             poll_resp = client.get(f"/api/forecast/train/{job_id}")
             assert poll_resp.status_code == 200
@@ -304,39 +323,67 @@ class TestSimulationEndpoints:
 
 class TestReportsAdvancedEndpoints:
     def test_inspector_routes_validation_success(self, client):
-        resp = client.post("/api/reports/inspector-routes", json={
-            "locations": [
-                {"id": 1, "lat": 22.57, "lon": 88.36, "priority": 1.0},
-                {"id": 2, "lat": 22.58, "lon": 88.37, "priority": 2.0}
-            ],
-            "n_inspectors": 2,
-            "time_budget_hours": 6.0
-        })
+        from app.api.auth import create_access_token
+
+        tok = create_access_token("officer@aether.cv", "field_officer", "Field Officer")
+        resp = client.post(
+            "/api/reports/inspector-routes",
+            headers={"Authorization": f"Bearer {tok}"},
+            json={
+                "locations": [
+                    {"id": 1, "lat": 22.57, "lon": 88.36, "priority": 1.0},
+                    {"id": 2, "lat": 22.58, "lon": 88.37, "priority": 2.0}
+                ],
+                "n_inspectors": 2,
+                "time_budget_hours": 6.0
+            },
+        )
         assert resp.status_code == 200
         data = resp.json()
         assert "routes" in data
 
     def test_inspector_routes_validation_failure(self, client):
-        resp = client.post("/api/reports/inspector-routes", json={
-            "locations": [],
-            "n_inspectors": 2,
-            "time_budget_hours": 30.0
-        })
+        from app.api.auth import create_access_token
+
+        tok = create_access_token("officer@aether.cv", "field_officer", "Field Officer")
+        resp = client.post(
+            "/api/reports/inspector-routes",
+            headers={"Authorization": f"Bearer {tok}"},
+            json={
+                "locations": [],
+                "n_inspectors": 2,
+                "time_budget_hours": 30.0
+            },
+        )
         assert resp.status_code == 422
 
     def test_legal_query_validation_success(self, client):
-        resp = client.post("/api/reports/legal-query", json={
-            "question": "What is the penalty for burning garbage?",
-            "limit": 3
-        })
+        from app.api.auth import create_access_token
+
+        tok = create_access_token("user@aether.cv", "citizen", "Citizen")
+        resp = client.post(
+            "/api/reports/legal-query",
+            headers={"Authorization": f"Bearer {tok}"},
+            json={
+                "question": "What is the penalty for burning garbage?",
+                "limit": 3
+            },
+        )
         assert resp.status_code == 200
         data = resp.json()
         assert isinstance(data, list)
 
     def test_legal_query_validation_failure(self, client):
-        resp = client.post("/api/reports/legal-query", json={
-            "question": "a" * 501,
-            "limit": 3
-        })
+        from app.api.auth import create_access_token
+
+        tok = create_access_token("user@aether.cv", "citizen", "Citizen")
+        resp = client.post(
+            "/api/reports/legal-query",
+            headers={"Authorization": f"Bearer {tok}"},
+            json={
+                "question": "a" * 501,
+                "limit": 3
+            },
+        )
         assert resp.status_code == 422
 

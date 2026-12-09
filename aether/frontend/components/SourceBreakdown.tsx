@@ -25,10 +25,10 @@ export function SourceBreakdown({
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
-        <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
+        <h4 className="text-xs font-semibold text-text-muted uppercase tracking-wider">
           Pollution Sources
         </h4>
-        <span className="text-xs text-gray-500">
+        <span className="text-xs text-text-muted">
           {Math.round(confidence * 100)}% confidence
         </span>
       </div>
@@ -37,21 +37,20 @@ export function SourceBreakdown({
         {sorted.map(([source, pct]) => (
           <div key={source} className="space-y-1">
             <div className="flex items-center justify-between text-xs">
-              <span className="flex items-center gap-1.5 text-gray-300">
+              <span className="flex items-center gap-1.5 text-text-secondary">
                 <span>{SOURCE_ICONS[source] || "●"}</span>
                 <span>{SOURCE_LABELS[source] || source}</span>
                 {source === primarySource && (
-                  <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase"
-                    style={{ backgroundColor: SOURCE_COLORS[source] + "33", color: SOURCE_COLORS[source] }}>
+                  <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase bg-orange-500/15 text-orange-700 dark:text-orange-400 border border-orange-500/30">
                     Primary
                   </span>
                 )}
               </span>
-              <span className="font-semibold" style={{ color: SOURCE_COLORS[source] || "#9ca3af" }}>
+              <span className="font-semibold font-mono text-text-primary">
                 {pct.toFixed(1)}%
               </span>
             </div>
-            <div className="h-1.5 rounded-full bg-gray-800 overflow-hidden">
+            <div className="h-1.5 rounded-full bg-surface-elevated overflow-hidden">
               <div
                 className="h-full rounded-full transition-all duration-700"
                 style={{
@@ -66,7 +65,7 @@ export function SourceBreakdown({
       </div>
 
       {explanation && (
-        <p className="text-xs text-gray-400 leading-relaxed mt-2 p-2 rounded-lg bg-white/5 border border-white/10">
+        <p className="text-xs text-text-secondary leading-relaxed mt-2 p-2.5 rounded-lg bg-surface-elevated border border-border-subtle">
           {explanation}
         </p>
       )}

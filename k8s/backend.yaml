@@ -4,16 +4,11 @@ metadata:
   name: aether-backend-config
 data:
   APP_ENV: "production"
-  DATABASE_URL: "postgresql://aether:aether_secure_pass@timescaledb:5432/aether_national"
-  ALLOWED_ORIGINS: "http://localhost:3000"
----
-apiVersion: v1
-kind: Secret
-metadata:
-  name: aether-backend-secrets
-type: Opaque
-data:
-  OPENAI_API_KEY: "c29tZV9rZXk="
+  LOG_FORMAT: "json"
+  REDIS_URL: "redis://redis:6379/0"
+  SENTRY_ERROR_SAMPLE_RATE: "1.0"
+  SENTRY_TRACES_SAMPLE_RATE: "0.1"
+  ALLOWED_ORIGINS: "https://aether.example.com"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -21,6 +16,11 @@ metadata:
   name: aether-backend
 spec:
   replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       app: aether-backend
@@ -33,6 +33,7 @@ spec:
         prometheus.io/port: "8000"
         prometheus.io/path: "/api/metrics"
     spec:
+      terminationGracePeriodSeconds: 35
       containers:
         - name: backend
           image: aether-backend:latest
@@ -43,23 +44,57 @@ spec:
             - configMapRef:
                 name: aether-backend-config
           env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: aether-backend-secrets
+                  key: DATABASE_URL
+            - name: AETHER_JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: aether-backend-secrets
+                  key: AETHER_JWT_SECRET
             - name: OPENAI_API_KEY
               valueFrom:
                 secretKeyRef:
                   name: aether-backend-secrets
                   key: OPENAI_API_KEY
+                  optional: true
+            - name: SENTRY_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: aether-backend-secrets
+                  key: SENTRY_DSN
+                  optional: true
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1Gi"
+          startupProbe:
+            httpGet:
+              path: /api/health/startup
+              port: 8000
+            failureThreshold: 12
+            periodSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /api/health/ready
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 10
           livenessProbe:
             httpGet:
               path: /api/health
               port: 8000
             initialDelaySeconds: 15
             periodSeconds: 15
-          readinessProbe:
-            httpGet:
-              path: /api/health
-              port: 8000
-            initialDelaySeconds: 10
-            periodSeconds: 10
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5"]
 ---
 apiVersion: v1
 kind: Service
@@ -71,3 +106,38 @@ spec:
       targetPort: 8000
   selector:
     app: aether-backend
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: aether-backend-hpa
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: aether-backend
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: aether-backend-pdb
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: aether-backend

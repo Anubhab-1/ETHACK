@@ -44,6 +44,21 @@ def compute_event_hash(
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _sanitize_audit_details(details: Optional[dict[str, Any]]) -> Optional[str]:
+    if not details:
+        return None
+    import os
+
+    sanitized = dict(details)
+    for ip_key in ("ip", "client_ip"):
+        if ip_key in sanitized and sanitized[ip_key]:
+            salt = os.environ.get("AETHER_AUDIT_SALT", "aether-dpdp-salt")
+            digest = hashlib.sha256(f"{salt}:{sanitized[ip_key]}".encode("utf-8")).hexdigest()[:16]
+            sanitized.pop(ip_key)
+            sanitized["ip_hash"] = digest
+    return json.dumps(sanitized, sort_keys=True, default=str)
+
+
 def record_audit_event(
     db: Session,
     *,
@@ -61,7 +76,7 @@ def record_audit_event(
     prev_hash = last_event.event_hash if last_event else "GENESIS"
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     entity_id_str = str(entity_id) if entity_id is not None else None
-    details_str = json.dumps(details, sort_keys=True, default=str) if details else None
+    details_str = _sanitize_audit_details(details)
 
     event_hash = compute_event_hash(
         prev_hash=prev_hash,

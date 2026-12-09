@@ -28,7 +28,16 @@ export const aqiApi = {
   wardDetail: (wardId: number) => apiFetch<WardDetail>(`/api/wards/${wardId}`),
 
   currentWeather: (city = "Kolkata") =>
-    apiFetch<{ city: string; temp_c: number; humidity_pct: number; wind_speed: number; wind_dir: number }>(
+    apiFetch<{
+      city: string;
+      temp_c: number | null;
+      humidity_pct: number | null;
+      wind_speed: number | null;
+      wind_dir: number | null;
+      status?: string;
+      source_classification?: string;
+      recorded_at?: string | null;
+    }>(
       `/api/weather/current?city=${encodeURIComponent(city)}`
     ),
 
@@ -60,13 +69,36 @@ export const aqiApi = {
       body: JSON.stringify({ station_id: stationId }),
     }),
 
+  calibrateStationLifecycle: (stationId: number) =>
+    apiFetch<{ id: number; station_code: string; last_calibrated_at: string }>(
+      `/api/stations/${stationId}/calibrate`,
+      { method: "POST" }
+    ),
+
+  activateStation: (stationId: number) =>
+    apiFetch<{ id: number; station_code: string; active: boolean }>(
+      `/api/stations/${stationId}/activate`,
+      { method: "POST" }
+    ),
+
+  deactivateStation: (stationId: number) =>
+    apiFetch<{ id: number; station_code: string; active: boolean }>(
+      `/api/stations/${stationId}/deactivate`,
+      { method: "POST" }
+    ),
+
   satelliteGrid: (city = "Kolkata") =>
     apiFetch<{
       city: string;
       bounds: [[number, number], [number, number]];
       grid: { lat: number; lon: number; value: number; unit: string }[];
       source?: string;
-      real_data?: boolean;
+      source_classification?: "real_measurement" | "open_meteo_proxy" | "simulated_satellite_grid" | "fallback_value" | "unavailable";
+      source_type?: string;
+      real_measurement?: boolean;
+      orbit_metadata_live?: boolean;
+      surface_proxy_live?: boolean;
+      calibration_status?: string;
       fetched_at?: string;
     }>(`/api/aqi/satellite?city=${encodeURIComponent(city)}`),
 

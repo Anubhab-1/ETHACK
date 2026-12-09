@@ -6,6 +6,7 @@
  */
 
 import { useState, useEffect, useCallback } from "react";
+import Link from "next/link";
 import { api } from "@/lib/api";
 
 interface SensorDiagnosticsProps {
@@ -33,6 +34,8 @@ export function SensorDiagnostics({ city }: SensorDiagnosticsProps) {
 
   const [recalibratingId, setRecalibratingId] = useState<number | null>(null);
   const [dispatchedId, setDispatchedId] = useState<number | null>(null);
+  const [ticketBusyId, setTicketBusyId] = useState<number | null>(null);
+  const [createdTickets, setCreatedTickets] = useState<Record<number, string>>({});
   const [diagError, setDiagError] = useState<string | null>(null);
 
   const loadDiagnostics = useCallback(async () => {
@@ -82,6 +85,39 @@ export function SensorDiagnostics({ city }: SensorDiagnosticsProps) {
     }
   };
 
+  const handleCreateTicket = async (alert: DiagnosticAlert) => {
+    setTicketBusyId(alert.station_id);
+    setDiagError(null);
+    try {
+      const wards = await api.heatmap(city).catch(() => []);
+      const targetWardId = wards[0]?.ward_id || 1;
+      try {
+        const created = await api.approveDecree({
+          ward_id: targetWardId,
+          city,
+          action_text: `Sensor Inspection Ticket: ${alert.name} (${alert.station_code}) — ${alert.issue || "Telemetry anomaly detected"}`,
+          target_type: "Sensor Calibration & Maintenance",
+          priority_score: Math.max(40, Math.round(100 - alert.data_quality_score)),
+        });
+        setCreatedTickets((prev) => ({
+          ...prev,
+          [alert.station_id]: `#${created.id}`,
+        }));
+      } catch {
+        await api.dispatchTechCrew(alert.station_id);
+        setCreatedTickets((prev) => ({
+          ...prev,
+          [alert.station_id]: "Dispatched",
+        }));
+      }
+      await loadDiagnostics();
+    } catch (e) {
+      setDiagError(e instanceof Error ? e.message : "Failed to create inspection ticket.");
+    } finally {
+      setTicketBusyId(null);
+    }
+  };
+
   if (loading && alerts.length === 0) {
     return (
       <div className="glass-card p-6 flex flex-col items-center justify-center min-h-[220px] text-gray-400 text-xs">
@@ -92,9 +128,15 @@ export function SensorDiagnostics({ city }: SensorDiagnosticsProps) {
     );
   }
 
-  const warnings = alerts.filter((a) => a.status === "Warning");
-  const criticals = alerts.filter((a) => a.status === "Critical");
-  const anomalous = alerts.filter((a) => a.status !== "OK");
+  const warnings = alerts.filter((a) => {
+    const s = (a.status || "").toLowerCase();
+    return s === "warning" || s === "degraded";
+  });
+  const criticals = alerts.filter((a) => (a.status || "").toLowerCase() === "critical");
+  const anomalous = alerts.filter((a) => {
+    const s = (a.status || "").toLowerCase();
+    return s !== "ok" && s !== "healthy";
+  });
   
   const displayedAlerts = activeTab === "anomalous" ? anomalous : alerts;
 
@@ -112,7 +154,10 @@ export function SensorDiagnostics({ city }: SensorDiagnosticsProps) {
   };
 
   // Helper to render checkmark or cross for tests
-  const renderTestStatus = (testResult: string) => {
+  const renderTestStatus = (testResult?: string | null) => {
+    if (!testResult) {
+      return <span className="text-gray-400">Not reported</span>;
+    }
     const isPassed = testResult.includes("Passed") || testResult === "OK" || testResult.startsWith("OK");
     if (isPassed) {
       return (
@@ -279,6 +324,42 @@ export function SensorDiagnostics({ city }: SensorDiagnosticsProps) {
                         </div>
                       )}
 
+                      {/* Visual Anomaly Signal Strip */}
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-[9px] uppercase tracking-wider text-gray-400">
+                          <span>4-Channel Telemetry Health Strip</span>
+                          <span className="font-mono">{alert.data_quality_score}% score</span>
+                        </div>
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {[
+                            { label: "Stream", val: alert.diagnostics.ingestion_delay },
+                            { label: "Flatline", val: alert.diagnostics.flatline_test },
+                            { label: "Spike", val: alert.diagnostics.outlier_test },
+                            { label: "Drift", val: alert.diagnostics.drift_test },
+                          ].map((ch) => {
+                            const ok =
+                              !ch.val ||
+                              ch.val.includes("Passed") ||
+                              ch.val === "OK" ||
+                              ch.val.startsWith("OK");
+                            return (
+                              <div
+                                key={ch.label}
+                                title={ch.val || "Not reported"}
+                                className={`rounded-md px-2 py-1.5 border text-center ${
+                                  ok
+                                    ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-300"
+                                    : "bg-rose-500/15 border-rose-500/35 text-rose-300"
+                                }`}
+                              >
+                                <span className="block text-[8px] uppercase text-gray-400">{ch.label}</span>
+                                <span className="font-bold text-[9.5px]">{ok ? "OK" : "ANOMALY"}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
                       {/* Diagnostic Tests Checklist */}
                       <div className="grid grid-cols-2 gap-2 text-[9.5px]">
                         <div className="flex flex-col gap-1.5 p-2 bg-gray-950/30 rounded-lg">
@@ -299,43 +380,74 @@ export function SensorDiagnostics({ city }: SensorDiagnosticsProps) {
                         </div>
                       </div>
 
-                      {/* Troubleshoot Buttons */}
-                      {(hasDrift || hasFlatline || hasOutlier || hasDelay) && (
-                        <div className="flex gap-2 border-t border-white/5 pt-2.5">
-                          {(hasDrift || hasFlatline || hasOutlier) && (
-                            <button
-                              onClick={() => handleRecalibrate(alert.station_id)}
-                              disabled={recalibratingId !== null || dispatchedId !== null}
-                              className="flex-1 py-1.5 bg-orange-600/15 hover:bg-orange-600/25 border border-orange-500/25 text-orange-400 text-[10px] font-bold rounded-lg transition-all disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1 shadow-sm"
-                            >
-                              {recalibratingId === alert.station_id ? (
-                                <>
-                                  <div className="w-2.5 h-2.5 border-2 border-orange-400 border-t-transparent rounded-full animate-spin" />
-                                  Calibrating...
-                                </>
-                              ) : (
-                                "⚡ Self-Calibrate Bias"
-                              )}
-                            </button>
-                          )}
-                          {hasDelay && (
-                            <button
-                              onClick={() => handleDispatch(alert.station_id)}
-                              disabled={recalibratingId !== null || dispatchedId !== null}
-                              className="flex-1 py-1.5 bg-blue-600/15 hover:bg-blue-600/25 border border-blue-500/25 text-blue-400 text-[10px] font-bold rounded-lg transition-all disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1 shadow-sm"
-                            >
-                              {dispatchedId === alert.station_id ? (
-                                <>
-                                  <div className="w-2.5 h-2.5 border-2 border-blue-400 border-t-transparent rounded-full animate-spin" />
-                                  Dispatching...
-                                </>
-                              ) : (
-                                "🔧 Dispatch Tech Crew"
-                              )}
-                            </button>
-                          )}
-                        </div>
-                      )}
+                      {/* Troubleshoot & Lifecycle Buttons */}
+                      <div className="flex flex-wrap gap-2 border-t border-white/5 pt-2.5">
+                        {(hasDrift || hasFlatline || hasOutlier) && (
+                          <button
+                            onClick={() => handleRecalibrate(alert.station_id)}
+                            disabled={recalibratingId !== null || dispatchedId !== null}
+                            className="flex-1 py-1.5 bg-orange-600/15 hover:bg-orange-600/25 border border-orange-500/25 text-orange-400 text-[10px] font-bold rounded-lg transition-all disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1 shadow-sm"
+                          >
+                            {recalibratingId === alert.station_id ? (
+                              <>
+                                <div className="w-2.5 h-2.5 border-2 border-orange-400 border-t-transparent rounded-full animate-spin" />
+                                Calibrating...
+                              </>
+                            ) : (
+                              "⚡ Self-Calibrate Bias"
+                            )}
+                          </button>
+                        )}
+                        {hasDelay && (
+                          <button
+                            onClick={() => handleDispatch(alert.station_id)}
+                            disabled={recalibratingId !== null || dispatchedId !== null}
+                            className="flex-1 py-1.5 bg-blue-600/15 hover:bg-blue-600/25 border border-blue-500/25 text-blue-400 text-[10px] font-bold rounded-lg transition-all disabled:opacity-40 cursor-pointer flex items-center justify-center gap-1 shadow-sm"
+                          >
+                            {dispatchedId === alert.station_id ? (
+                              <>
+                                <div className="w-2.5 h-2.5 border-2 border-blue-400 border-t-transparent rounded-full animate-spin" />
+                                Dispatching...
+                              </>
+                            ) : (
+                              "🔧 Dispatch Tech Crew"
+                            )}
+                          </button>
+                        )}
+                        {createdTickets[alert.station_id] ? (
+                          <Link
+                            href="/operations"
+                            className="px-3 py-1.5 bg-emerald-600/15 hover:bg-emerald-600/25 border border-emerald-500/35 text-emerald-300 text-[10px] font-bold rounded-lg inline-flex items-center gap-1"
+                          >
+                            ✓ Ticket {createdTickets[alert.station_id]} · Open in Operations →
+                          </Link>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleCreateTicket(alert)}
+                            disabled={ticketBusyId === alert.station_id}
+                            className="px-3 py-1.5 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-[10px] font-bold rounded-lg transition-all disabled:opacity-40 cursor-pointer"
+                          >
+                            {ticketBusyId === alert.station_id
+                              ? "Creating Ticket..."
+                              : "📋 Create Inspection Ticket →"}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await api.deactivateStation(alert.station_id);
+                              await loadDiagnostics();
+                            } catch (e) {
+                              setDiagError(e instanceof Error ? e.message : "Failed to deactivate station");
+                            }
+                          }}
+                          className="px-2.5 py-1.5 bg-rose-600/15 hover:bg-rose-600/25 border border-rose-500/25 text-rose-400 text-[10px] font-bold rounded-lg cursor-pointer"
+                        >
+                          Deactivate
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>

@@ -47,6 +47,9 @@ class ReadingOut(BaseModel):
 # ── Live AQI ───────────────────────────────────────────────────────────────────
 
 
+ProvenanceType = Literal["measured", "modelled", "interpolated", "stale", "unavailable"]
+
+
 class LiveAQIPoint(BaseModel):
     station_id: int
     station_code: str
@@ -60,9 +63,13 @@ class LiveAQIPoint(BaseModel):
     pm10: Optional[float] = None
     no2: Optional[float] = None
     measured_at: Optional[datetime] = None
-    source_type: str = "measured"
+    source: str = "WAQI/CPCB"
+    source_type: ProvenanceType = "measured"
+    quality: str = "good"
     freshness_minutes: Optional[int] = None
+    delayed: bool = False
     stale: bool = False
+    refresh_status: str = "unknown"
 
 
 class HeatmapPoint(BaseModel):
@@ -71,8 +78,13 @@ class HeatmapPoint(BaseModel):
     ward_name: str
     lat: float
     lon: float
-    aqi: float
+    aqi: Optional[float] = None
     category: str
+    measured_at: Optional[datetime] = None
+    source: str = "IDW(power=2.0) from WAQI/CPCB"
+    source_type: ProvenanceType = "interpolated"
+    quality: str = "good"
+    refresh_status: str = "unknown"
 
 
 # ── Ward ───────────────────────────────────────────────────────────────────────
@@ -99,6 +111,11 @@ class WardOut(BaseModel):
 class WardDetail(WardOut):
     aqi: Optional[float] = None
     category: Optional[str] = None
+    measured_at: Optional[datetime] = None
+    source: Optional[str] = None
+    source_type: ProvenanceType = "interpolated"
+    quality: Optional[str] = None
+    refresh_status: str = "unknown"
     primary_source: Optional[str] = None
     attribution: Optional[Dict[str, float]] = None
     geojson: Optional[str] = None
@@ -271,6 +288,8 @@ class CitizenReportOut(BaseModel):
     status: str
     upvote_count: int
     photo_url: Optional[str] = None
+    user_id: Optional[int] = None
+    user_has_upvoted: bool = False
     created_at: datetime
     ward_name: Optional[str] = None
 

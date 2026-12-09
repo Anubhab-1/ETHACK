@@ -26,6 +26,10 @@ _KNOWN_DEV_SECRETS = {
 
 class Settings(BaseSettings):
     app_env: str = "development"
+    demo_mode: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("AETHER_DEMO_MODE", "DEMO_MODE", "demo_mode"),
+    )
     app_port: int = 8000
     database_url: str = "sqlite:///./aether.db"
     allowed_origins: str = "http://localhost:3000"
@@ -41,6 +45,13 @@ class Settings(BaseSettings):
     twilio_auth_token: str = ""
     twilio_from_number: str = ""
     twilio_to_number: str = ""
+
+    # SMTP Email Config (optional — for verification & password reset)
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from_email: str = ""
 
     # Admin & JWT secrets — must come from environment variables
     admin_key: str = ""
@@ -62,9 +73,13 @@ class Settings(BaseSettings):
         "https://air-quality-api.open-meteo.com/v1/air-quality"
     )
 
-    # Monitoring (Sentry), Redis & NASA FIRMS
+    # Monitoring (Sentry), Logging, Object Storage, Redis & NASA FIRMS
     sentry_dsn: str = ""
+    sentry_error_sample_rate: float = 1.0
     sentry_traces_sample_rate: float = 0.1
+    sentry_profiles_sample_rate: float = 0.05
+    log_format: str = "text"
+    require_object_storage: bool = False
     nasa_firms_map_key: str = ""
     redis_url: str = ""
 
@@ -88,17 +103,29 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_production_secrets(self) -> "Settings":
         if (self.app_env or "").lower() == "production":
+            if self.demo_mode:
+                raise ValueError("DEMO_MODE cannot be enabled when APP_ENV=production.")
+            cookie_secure_env = os.environ.get("AETHER_COOKIE_SECURE", "true").strip().lower()
+            if cookie_secure_env in ("false", "0", "no"):
+                raise ValueError("AETHER_COOKIE_SECURE cannot be false in production.")
+
+            origins_list = [o.strip() for o in (self.allowed_origins or "").split(",") if o.strip()]
+            if not origins_list or "*" in origins_list:
+                raise ValueError("ALLOWED_ORIGINS must list explicit origins (no wildcard '*') in production.")
+
             jwt_val = self.jwt_secret or os.environ.get("AETHER_JWT_SECRET", "")
-            checks = {
+            if len(jwt_val.strip()) < 32 or jwt_val.strip() in _KNOWN_DEV_SECRETS:
+                raise ValueError(
+                    "Production startup blocked: 'AETHER_JWT_SECRET' must be at least 32 characters and not a dev default."
+                )
+
+            for name, val in {
                 "admin_key": self.admin_key,
                 "openai_api_key": self.openai_api_key,
-                "AETHER_JWT_SECRET": jwt_val,
-                "redis_url": self.redis_url,
-            }
-            for name, val in checks.items():
-                if not val or val.strip() in _KNOWN_DEV_SECRETS:
+            }.items():
+                if val and val.strip() in _KNOWN_DEV_SECRETS:
                     raise ValueError(
-                        f"Production startup blocked: '{name}' is missing or set to an insecure dev default."
+                        f"Production startup blocked: '{name}' is set to an insecure dev default."
                     )
         return self
 

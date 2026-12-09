@@ -40,9 +40,9 @@ class DispersionPINN(nn.Module):
     """
 
     def __init__(self):
+        super().__init__()
         if not TORCH_AVAILABLE:
             return
-        super().__init__()
         self.net = nn.Sequential(
             nn.Linear(5, 64),  # Inputs: x, y, t, source_strength, wind_speed
             nn.Tanh(),

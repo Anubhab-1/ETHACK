@@ -135,25 +135,6 @@ export function BroadcastModal({
     ];
 
     const timerIds: NodeJS.Timeout[] = [];
-
-    feedbackPresets.forEach((preset, index) => {
-      const id = setTimeout(() => {
-        const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-        setChatMessages((prev) => [
-          ...prev,
-          { sender: "resident", text: preset.text, time: timeStr }
-        ]);
-
-        // Dynamically increment alertsConfirmed
-        setAlertsConfirmed((prev) => {
-          const next = prev + 5 + Math.floor(Math.random() * 8);
-          return next;
-        });
-      }, (index + 1) * 3000); // Trigger every 3 seconds
-
-      timerIds.push(id);
-    });
-
     return () => {
       timerIds.forEach((id) => clearTimeout(id));
     };
@@ -242,7 +223,7 @@ export function BroadcastModal({
   };
 
   const sourceColor = getAQIColor(aqi);
-  const confirmPercent = alertsSent > 0 ? Math.round((alertsConfirmed / alertsSent) * 100) : 0;
+  const confirmPercent = alertsSent > 0 ? Math.min(100, Math.round((alertsConfirmed / alertsSent) * 100)) : 0;
 
   return (
     <div className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">

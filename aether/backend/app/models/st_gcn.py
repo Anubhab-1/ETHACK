@@ -52,9 +52,9 @@ except Exception:
 
 class STGCNBlock(nn.Module):
     def __init__(self, in_channels, out_channels, kernel_size=3):
+        super().__init__()
         if not TORCH_AVAILABLE:
             return
-        super().__init__()
         self.temporal_conv = nn.Conv2d(
             in_channels, out_channels, (kernel_size, 1), padding=(kernel_size // 2, 0)
         )
@@ -74,9 +74,9 @@ class AetherSTGCN(nn.Module):
     def __init__(
         self, num_nodes, num_features, num_timesteps_input=24, num_timesteps_output=72
     ):
+        super().__init__()
         if not TORCH_AVAILABLE:
             return
-        super().__init__()
         self.st_blocks = nn.ModuleList(
             [STGCNBlock(num_features, 64), STGCNBlock(64, 64), STGCNBlock(64, 32)]
         )

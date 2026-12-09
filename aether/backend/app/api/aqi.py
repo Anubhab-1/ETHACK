@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import math
+import time
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -14,39 +15,16 @@ from app.database import get_db
 from app.models import Attribution, Reading, Station, Ward
 from app.schemas import HeatmapPoint, LiveAQIPoint, WardDetail, WardOut
 from app.services.attributor import get_current_aqi_for_ward
+from app.utils.aqi_utils import AQI_CATEGORIES, aqi_to_category, idw_interpolate
 
 router = APIRouter()
 
-AQI_CATEGORIES = [
-    (0, 50, "Good"),
-    (51, 100, "Satisfactory"),
-    (101, 200, "Moderate"),
-    (201, 300, "Poor"),
-    (301, 400, "Very Poor"),
-    (401, 500, "Severe"),
-]
+_AQI_CACHE: dict[tuple[str, str], tuple[float, Any]] = {}
+_AQI_CACHE_TTL_SEC = 30.0
 
 
-def aqi_to_category(aqi: float | None) -> str:
-    if aqi is None:
-        return "Unknown"
-    for lo, hi, cat in AQI_CATEGORIES:
-        if lo <= aqi <= hi:
-            return cat
-    return "Severe"
-
-
-def idw_interpolate(target_lat: float, target_lon: float, points: list) -> float:
-    """Inverse distance weighted interpolation from nearby station readings."""
-    if not points:
-        return 150.0
-    total_w, total_v = 0.0, 0.0
-    for lat, lon, value in points:
-        dist = math.sqrt((lat - target_lat) ** 2 + (lon - target_lon) ** 2)
-        w = 1.0 / max(dist, 0.001)
-        total_w += w
-        total_v += w * value
-    return round(total_v / total_w, 1)
+def clear_aqi_cache() -> None:
+    _AQI_CACHE.clear()
 
 
 def ensure_readings_exist(city: str, db: Session):
@@ -80,8 +58,17 @@ def ensure_readings_exist(city: str, db: Session):
 
 
 @router.get("/aqi/live")
-def get_live_aqi(city: str = Query("Kolkata"), db: Session = Depends(get_db)):
-    """Get latest AQI reading per station with batch fetching."""
+def get_live_aqi(
+    response: Response,
+    city: str = Query("Kolkata"),
+    db: Session = Depends(get_db),
+):
+    """Get latest AQI reading per station with short TTL cache and CDN Cache-Control."""
+    response.headers["Cache-Control"] = "public, s-maxage=60, stale-while-revalidate=120"
+    cache_key = ("live", city.lower())
+    cached = _AQI_CACHE.get(cache_key)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
     ensure_readings_exist(city, db)
     # Subquery for latest reading per station
     latest_readings = (
@@ -103,12 +90,17 @@ def get_live_aqi(city: str = Query("Kolkata"), db: Session = Depends(get_db)):
     reading_map = {r.station_id: r for r in latest_data}
     stations = db.query(Station).filter(Station.city == city, Station.active).all()
 
+    from app.scripts.refresh_data import LAST_REFRESH_STATUS
+
+    refresh_status = LAST_REFRESH_STATUS.get(city, {}).get("status", "unknown")
     now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
     result = []
     for st in stations:
         reading = reading_map.get(st.id)
         freshness_mins: Optional[int] = None
+        is_delayed = False
         is_stale = False
+        is_expired = False
         if reading and reading.measured_at:
             m_naive = (
                 reading.measured_at.replace(tzinfo=None)
@@ -116,7 +108,24 @@ def get_live_aqi(city: str = Query("Kolkata"), db: Session = Depends(get_db)):
                 else reading.measured_at
             )
             freshness_mins = max(0, int((now_naive - m_naive).total_seconds() // 60))
-            is_stale = freshness_mins > 180
+            is_delayed = freshness_mins > 60
+            is_stale = freshness_mins > 120
+            is_expired = freshness_mins > 360
+
+        if not reading or reading.aqi is None or is_expired:
+            src_type = "unavailable"
+            qual = "expired" if is_expired else "unavailable"
+            src_name = "unavailable"
+        elif is_stale:
+            src_type = "stale"
+            qual = "stale"
+            src_name = getattr(reading, "source", None) or "WAQI/CPCB"
+        else:
+            src_type = "measured"
+            qual = "delayed" if is_delayed else "good"
+            src_name = getattr(reading, "source", None) or "WAQI/CPCB"
+
+        exposed_aqi = None if is_expired else (reading.aqi if reading else None)
         result.append(
             LiveAQIPoint(
                 station_id=st.id,
@@ -125,22 +134,37 @@ def get_live_aqi(city: str = Query("Kolkata"), db: Session = Depends(get_db)):
                 lat=st.lat,
                 lon=st.lon,
                 city=st.city,
-                aqi=reading.aqi if reading else None,
-                category=aqi_to_category(reading.aqi if reading else None),
-                pm25=reading.pm25 if reading else None,
-                pm10=reading.pm10 if reading else None,
+                aqi=exposed_aqi,
+                category=aqi_to_category(exposed_aqi),
+                pm25=None if is_expired else (reading.pm25 if reading else None),
+                pm10=None if is_expired else (reading.pm10 if reading else None),
+                no2=None if is_expired else (reading.no2 if reading else None),
                 measured_at=reading.measured_at if reading else None,
-                source_type="measured" if reading else "unavailable",
+                source=src_name,
+                source_type=src_type,
+                quality=qual,
                 freshness_minutes=freshness_mins,
+                delayed=is_delayed,
                 stale=is_stale,
+                refresh_status=refresh_status,
             )
         )
+    _AQI_CACHE[cache_key] = (time.monotonic() + _AQI_CACHE_TTL_SEC, result)
     return result
 
 
 @router.get("/aqi/heatmap")
-def get_aqi_heatmap(city: str = Query("Kolkata"), db: Session = Depends(get_db)):
-    """Get interpolated AQI for each ward center using batched readings."""
+def get_aqi_heatmap(
+    response: Response,
+    city: str = Query("Kolkata"),
+    db: Session = Depends(get_db),
+):
+    """Get interpolated AQI for each ward center using batched readings and short TTL cache."""
+    response.headers["Cache-Control"] = "public, s-maxage=60, stale-while-revalidate=120"
+    cache_key = ("heatmap", city.lower())
+    cached = _AQI_CACHE.get(cache_key)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
     ensure_readings_exist(city, db)
     latest_readings = (
         db.query(Reading.station_id, func.max(Reading.measured_at).label("latest_time"))
@@ -158,19 +182,51 @@ def get_aqi_heatmap(city: str = Query("Kolkata"), db: Session = Depends(get_db))
         .all()
     )
 
+    from app.scripts.refresh_data import LAST_REFRESH_STATUS
+
+    refresh_status = LAST_REFRESH_STATUS.get(city, {}).get("status", "unknown")
     station_map = {
-        st.id: st for st in db.query(Station).filter(Station.city == city).all()
+        st.id: st for st in db.query(Station).filter(Station.city == city, Station.active).all()
     }
+    now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
+    valid_readings = [
+        r
+        for r in latest_data
+        if r.station_id in station_map
+        and r.aqi is not None
+        and (
+            not r.measured_at
+            or (now_naive - (r.measured_at.replace(tzinfo=None) if r.measured_at.tzinfo else r.measured_at)).total_seconds()
+            <= 360 * 60
+        )
+    ]
     station_points = [
         (station_map[r.station_id].lat, station_map[r.station_id].lon, r.aqi)
-        for r in latest_data
-        if r.station_id in station_map and r.aqi
+        for r in valid_readings
     ]
+    latest_ts = max((r.measured_at for r in valid_readings if r.measured_at), default=None)
+    all_stale = bool(valid_readings) and all(
+        ((now_naive - (r.measured_at.replace(tzinfo=None) if r.measured_at.tzinfo else r.measured_at)).total_seconds() > 180 * 60)
+        for r in valid_readings
+        if r.measured_at
+    )
 
     wards = db.query(Ward).filter(Ward.city == city).all()
     result = []
     for ward in wards:
-        aqi = idw_interpolate(ward.lat, ward.lon, station_points)
+        aqi = idw_interpolate(ward.lat, ward.lon, station_points, power=2.0)
+        if aqi is None:
+            hm_src_type = "unavailable"
+            hm_qual = "unavailable"
+            hm_src = "unavailable"
+        elif all_stale:
+            hm_src_type = "stale"
+            hm_qual = "stale"
+            hm_src = "IDW(power=2.0) from WAQI/CPCB"
+        else:
+            hm_src_type = "interpolated"
+            hm_qual = "good"
+            hm_src = "IDW(power=2.0) from WAQI/CPCB"
         result.append(
             HeatmapPoint(
                 ward_id=ward.id,
@@ -179,9 +235,15 @@ def get_aqi_heatmap(city: str = Query("Kolkata"), db: Session = Depends(get_db))
                 lat=ward.lat,
                 lon=ward.lon,
                 aqi=aqi,
-                category=aqi_to_category(aqi),
+                category=aqi_to_category(aqi) if aqi is not None else "Unavailable",
+                measured_at=latest_ts,
+                source=hm_src,
+                source_type=hm_src_type,
+                quality=hm_qual,
+                refresh_status=refresh_status,
             )
         )
+    _AQI_CACHE[cache_key] = (time.monotonic() + _AQI_CACHE_TTL_SEC, result)
     return result
 
 
@@ -215,6 +277,9 @@ def get_ward_detail(ward_id: int, db: Session = Depends(get_db)):
             "residential": attr.residential_pct,
         }
 
+    from app.scripts.refresh_data import LAST_REFRESH_STATUS
+
+    refresh_status = LAST_REFRESH_STATUS.get(ward.city, {}).get("status", "unknown")
     return WardDetail(
         id=ward.id,
         ward_no=ward.ward_no,
@@ -231,6 +296,10 @@ def get_ward_detail(ward_id: int, db: Session = Depends(get_db)):
         svi_index=ward.svi_index,
         aqi=aqi,
         category=aqi_to_category(aqi),
+        source="IDW(power=2.0) from WAQI/CPCB" if aqi is not None else "unavailable",
+        source_type="interpolated" if aqi is not None else "unavailable",
+        quality="good" if aqi is not None else "unavailable",
+        refresh_status=refresh_status,
         primary_source=attr.primary_source if attr else None,
         attribution=attribution_data,
         geojson=ward.geojson,
@@ -300,3 +369,133 @@ def get_clean_air_route(
         dest_lon=dest_lon,
         db=db,
     )
+
+
+@router.post("/stations/{station_id}/calibrate")
+def calibrate_station(
+    station_id: int,
+    db: Session = Depends(get_db),
+    _user: dict = Depends(__import__("app.api.auth", fromlist=["require_role"]).require_role("technician", "field_officer", "ward_official", "commissioner", "admin")),
+):
+    """Record station calibration timestamp (officials only)."""
+    st = db.query(Station).filter(Station.id == station_id).first()
+    if not st:
+        raise HTTPException(status_code=404, detail="Station not found")
+    st.last_calibrated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    db.commit()
+    clear_aqi_cache()
+    return {"id": st.id, "station_code": st.station_code, "last_calibrated_at": st.last_calibrated_at.isoformat()}
+
+
+@router.post("/stations/{station_id}/deactivate")
+def deactivate_station(
+    station_id: int,
+    db: Session = Depends(get_db),
+    _user: dict = Depends(__import__("app.api.auth", fromlist=["require_role"]).require_role("technician", "field_officer", "ward_official", "commissioner", "admin")),
+):
+    """Deactivate a malfunctioning or offline monitoring station (officials only)."""
+    st = db.query(Station).filter(Station.id == station_id).first()
+    if not st:
+        raise HTTPException(status_code=404, detail="Station not found")
+    st.active = False
+    db.commit()
+    clear_aqi_cache()
+    return {"id": st.id, "station_code": st.station_code, "active": st.active}
+
+
+@router.post("/stations/{station_id}/activate")
+def activate_station(
+    station_id: int,
+    db: Session = Depends(get_db),
+    _user: dict = Depends(__import__("app.api.auth", fromlist=["require_role"]).require_role("technician", "field_officer", "ward_official", "commissioner", "admin")),
+):
+    """Re-activate a monitoring station (officials only)."""
+    st = db.query(Station).filter(Station.id == station_id).first()
+    if not st:
+        raise HTTPException(status_code=404, detail="Station not found")
+    st.active = True
+    db.commit()
+    clear_aqi_cache()
+    return {"id": st.id, "station_code": st.station_code, "active": st.active}
+
+
+@router.get("/admin/ingestion/status")
+def get_ingestion_status(
+    limit: int = Query(25, ge=1, le=100),
+    db: Session = Depends(get_db),
+    _user: dict = Depends(__import__("app.api.auth", fromlist=["require_role"]).require_role("commissioner", "field_officer")),
+):
+    """Return durable ingestion job queue status, dead-letter count, and raw payload errors."""
+    from app.models import IngestionJob, IngestionRawPayload
+
+    jobs = db.query(IngestionJob).order_by(IngestionJob.id.desc()).limit(limit).all()
+    dead_letter_count = db.query(IngestionJob).filter(IngestionJob.status == "dead_letter").count()
+    retrying_count = db.query(IngestionJob).filter(IngestionJob.status == "retrying").count()
+    recent_errors = (
+        db.query(IngestionRawPayload)
+        .filter(IngestionRawPayload.status == "error")
+        .order_by(IngestionRawPayload.id.desc())
+        .limit(10)
+        .all()
+    )
+    return {
+        "dead_letter_count": dead_letter_count,
+        "retrying_count": retrying_count,
+        "jobs": [
+            {
+                "id": j.id,
+                "city": j.city,
+                "source": j.source,
+                "status": j.status,
+                "attempts": j.attempts,
+                "max_attempts": j.max_attempts,
+                "records_inserted": j.records_inserted,
+                "last_error": j.last_error,
+                "fetched_at": j.fetched_at.isoformat() if j.fetched_at else None,
+                "completed_at": j.completed_at.isoformat() if j.completed_at else None,
+                "next_retry_at": j.next_retry_at.isoformat() if j.next_retry_at else None,
+            }
+            for j in jobs
+        ],
+        "recent_errors": [
+            {
+                "id": e.id,
+                "job_id": e.job_id,
+                "city": e.city,
+                "source": e.source,
+                "error_message": e.error_message,
+                "fetched_at": e.fetched_at.isoformat() if e.fetched_at else None,
+            }
+            for e in recent_errors
+        ],
+    }
+
+
+@router.post("/admin/ingestion/retry/{job_id}")
+def retry_ingestion_job(
+    job_id: int,
+    db: Session = Depends(get_db),
+    _user: dict = Depends(__import__("app.api.auth", fromlist=["require_role"]).require_role("commissioner", "field_officer")),
+):
+    """Manually retry a retrying or dead_letter ingestion job (officials only)."""
+    from app.models import IngestionJob
+    from app.services.ingestion_queue import run_ingestion_job
+
+    job = db.query(IngestionJob).filter(IngestionJob.id == job_id).first()
+    if not job:
+        raise HTTPException(status_code=404, detail="Ingestion job not found")
+    if job.status == "dead_letter":
+        job.attempts = 0
+        job.status = "pending"
+        db.commit()
+    updated = run_ingestion_job(db, job)
+    clear_aqi_cache()
+    return {
+        "id": updated.id,
+        "city": updated.city,
+        "source": updated.source,
+        "status": updated.status,
+        "attempts": updated.attempts,
+        "records_inserted": updated.records_inserted,
+        "last_error": updated.last_error,
+    }

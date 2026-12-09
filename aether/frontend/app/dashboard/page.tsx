@@ -4,27 +4,49 @@
  * Full-screen dark map + collapsible intelligence side panel.
  */
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { api, API_BASE, LiveAQIPoint, HeatmapPoint, WardDetail, ForecastPoint, AttributionResponse } from "@/lib/api";
+import { api, API_BASE, BACKEND_WS_BASE, isSourceMock, MockSource, LiveAQIPoint, HeatmapPoint, WardDetail, ForecastPoint, AttributionResponse } from "@/lib/api";
 import { useAether } from "@/lib/AetherContext";
-import { AQIBadge } from "@/components/AQIBadge";
-import { SourceBreakdown } from "@/components/SourceBreakdown";
-import { ForecastChart } from "@/components/ForecastChart";
 import { getAQILevel } from "@/lib/aqi-colors";
-import { AgentCommitteeModal } from "@/components/AgentCommitteeModal";
-import { SensorDiagnostics } from "@/components/SensorDiagnostics";
-import { SatelliteCalibration } from "@/components/SatelliteCalibration";
-import { HealthImpactCounter } from "@/components/HealthImpactCounter";
 import { AlertNotificationSystem } from "@/components/AlertNotificationSystem";
 import { AppShell } from "@/components/AppShell";
-import { VoiceController } from "@/components/VoiceController";
 import { TimelineScrubber } from "@/components/TimelineScrubber";
-import { CleanAirRouteModal } from "@/components/CleanAirRouteModal";
-import { BriefingModal } from "@/components/dashboard/BriefingModal";
+import { SpatialCopilotBar } from "@/components/SpatialCopilotBar";
 import { ProvenanceBadge } from "@/components/ProvenanceBadge";
 import { MapLayersPanel } from "@/components/dashboard/MapLayersPanel";
+import { PolicySimulatorDrawer, POLICY_SCENARIOS, PolicyScenarioPreset } from "@/components/dashboard/PolicySimulatorDrawer";
+import { WardIntelligenceDrawer } from "@/components/dashboard/WardIntelligenceDrawer";
+import { BottomSheet } from "@/components/BottomSheet";
+
+const AgentCommitteeModal = dynamic(
+  () => import("@/components/AgentCommitteeModal").then((m) => m.AgentCommitteeModal),
+  { ssr: false }
+);
+const SensorDiagnostics = dynamic(
+  () => import("@/components/SensorDiagnostics").then((m) => m.SensorDiagnostics),
+  { ssr: false }
+);
+const SatelliteCalibration = dynamic(
+  () => import("@/components/SatelliteCalibration").then((m) => m.SatelliteCalibration),
+  { ssr: false }
+);
+const CleanAirRouteModal = dynamic(
+  () => import("@/components/CleanAirRouteModal").then((m) => m.CleanAirRouteModal),
+  { ssr: false }
+);
+const BriefingModal = dynamic(
+  () => import("@/components/dashboard/BriefingModal").then((m) => m.BriefingModal),
+  { ssr: false }
+);
+import {
+  Layers,
+  Sparkles,
+  Activity,
+  RefreshCw,
+  Sliders,
+} from "lucide-react";
 
 
 // Dynamic import for map (client-side only — Leaflet has no SSR)
@@ -42,43 +64,26 @@ const AetherMap = dynamic(() => import("@/components/AetherMap").then((m) => m.A
 
 const CITIES = ["Kolkata", "Delhi", "Mumbai"];
 
-const DEMO_SCENARIOS = [
-  {
-    id: "school-protection",
-    title: "School Protection",
-    description: "Light traffic curbs plus construction stop near vulnerable receptors.",
-    trafficReduction: 30,
-    constructionHalt: true,
-    industrialRestriction: 0,
-  },
-  {
-    id: "traffic-crackdown",
-    title: "Traffic Crackdown",
-    description: "Aggressive transport controls for commuter-driven pollution spikes.",
-    trafficReduction: 70,
-    constructionHalt: false,
-    industrialRestriction: 20,
-  },
-  {
-    id: "full-emergency",
-    title: "Full Emergency",
-    description: "Citywide suppression package for severe AQI escalation.",
-    trafficReduction: 60,
-    constructionHalt: true,
-    industrialRestriction: 60,
-  },
-] as const;
-
 
 
 export default function DashboardPage() {
-  const { city, setCity, setSelectedWardId, setSelectedWardName } = useAether();
+  const { city, setCity, setSelectedWardId, setSelectedWardName, authUser } = useAether();
+
+  const pendingWardIdRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      const param = new URLSearchParams(window.location.search).get("city");
+      const params = new URLSearchParams(window.location.search);
+      const param = params.get("city");
       if (param && CITIES.includes(param) && param !== city) {
         setCity(param);
+      }
+      const wardParam = params.get("ward_id");
+      if (wardParam) {
+        const parsed = Number.parseInt(wardParam, 10);
+        if (Number.isFinite(parsed) && parsed > 0) {
+          pendingWardIdRef.current = parsed;
+        }
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -89,12 +94,25 @@ export default function DashboardPage() {
   const [selectedWard, setSelectedWard] = useState<WardDetail | null>(null);
   const [wards, setWards] = useState<{ id: number; name: string }[]>([]);
   const [forecast, setForecast] = useState<ForecastPoint[]>([]);
+  const [cityForecast, setCityForecast] = useState<ForecastPoint[]>([]);
   const [attribution, setAttribution] = useState<AttributionResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [wardLoading, setWardLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mobileLayersOpen, setMobileLayersOpen] = useState(false);
+  const [cleanCanvas, setCleanCanvas] = useState(false);
+  const [flyToTarget, setFlyToTarget] = useState<{ lat: number; lon: number; zoom?: number; key: number } | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSidebarOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [sidebarOpen]);
   const [cityAvgAQI, setCityAvgAQI] = useState<number | null>(null);
   const [tickerItems, setTickerItems] = useState<string[]>([]);
   const [citizenReports, setCitizenReports] = useState<import("@/lib/api").CitizenReport[]>([]);
@@ -104,8 +122,8 @@ export default function DashboardPage() {
   const [forecastAttribution, setForecastAttribution] = useState<Record<string, number> | null>(null);
   const [forecastMetadata, setForecastMetadata] = useState<{
     model: string;
-    rmse_24h: number;
-    rmse_72h: number;
+    rmse_24h: number | null;
+    rmse_72h: number | null;
     nodes?: number;
     edges?: number;
   } | null>(null);
@@ -122,7 +140,14 @@ export default function DashboardPage() {
   const [committeeOpen, setCommitteeOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [satelliteGrid, setSatelliteGrid] = useState<{ lat: number; lon: number; value: number }[]>([]);
-  const [satelliteSource, setSatelliteSource] = useState<{ source: string; real_data: boolean; orbit?: string; product_name?: string } | null>(null);
+  const [satelliteSource, setSatelliteSource] = useState<{
+    source: string;
+    source_classification: string;
+    orbit_metadata_live?: boolean;
+    surface_proxy_live?: boolean;
+    orbit?: string;
+    product_name?: string;
+  } | null>(null);
 
   // Timeline Scrubber & Clean Commute States
   const [timelineOffset, setTimelineOffset] = useState(0);
@@ -145,12 +170,38 @@ export default function DashboardPage() {
   const [simulating, setSimulating] = useState(false);
   const [showRoute, setShowRoute] = useState(false);
   const [calibrationOpen, setCalibrationOpen] = useState(false);
-  const [twinSimMinimized, setTwinSimMinimized] = useState(false);
+  const [policyDrawerOpen, setPolicyDrawerOpen] = useState(false);
   const [controlsMinimized, setControlsMinimized] = useState(false);
+  const [usingMock, setUsingMock] = useState(false);
+  const [slowLoad, setSlowLoad] = useState(false);
+
+  useEffect(() => {
+    setUsingMock(isSourceMock("heatmap") || isSourceMock("liveAQI"));
+    const onMode = (e: Event) => {
+      const detail = (e as CustomEvent<{ isMock: boolean; sources?: MockSource[] }>).detail;
+      if (detail) {
+        setUsingMock(
+          detail.sources
+            ? detail.sources.includes("heatmap") || detail.sources.includes("liveAQI")
+            : detail.isMock
+        );
+      }
+    };
+    window.addEventListener("aether:data-mode", onMode);
+    return () => window.removeEventListener("aether:data-mode", onMode);
+  }, []);
+
+  useEffect(() => {
+    if (!loading) {
+      setSlowLoad(false);
+      return;
+    }
+    const timer = setTimeout(() => setSlowLoad(true), 4000);
+    return () => clearTimeout(timer);
+  }, [loading]);
 
   useEffect(() => {
     if (typeof window !== "undefined" && window.innerWidth < 768) {
-      setTwinSimMinimized(true);
       setControlsMinimized(true);
     }
   }, []);
@@ -169,15 +220,27 @@ export default function DashboardPage() {
       setHeatmapData(heatmap);
       setCitizenReports(reports);
       setLastUpdated(new Date());
-      // Populate wards for VoiceController ward navigation
       setWards(heatmap.map((w) => ({ id: w.ward_id, name: w.ward_name })));
 
-      if (weather) {
-        setWeatherData(weather);
+      if (
+        weather &&
+        weather.temp_c !== null &&
+        weather.humidity_pct !== null &&
+        weather.wind_speed !== null &&
+        weather.wind_dir !== null
+      ) {
+        setWeatherData({
+          temp_c: weather.temp_c,
+          humidity_pct: weather.humidity_pct,
+          wind_speed: weather.wind_speed,
+          wind_dir: weather.wind_dir,
+        });
         if (!isWindOverridden) {
-          setWindSpeed(weather.wind_speed || 6.5);
-          setWindDir(weather.wind_dir || 180);
+          setWindSpeed(weather.wind_speed);
+          setWindDir(weather.wind_dir);
         }
+      } else {
+        setWeatherData(null);
       }
 
       // Compute city average AQI
@@ -200,20 +263,32 @@ export default function DashboardPage() {
     }
   }, [city, isWindOverridden]);
 
+  useEffect(() => {
+    const onRecovered = () => {
+      void loadData();
+    };
+    window.addEventListener("aether:backend-recovered", onRecovered);
+    return () => window.removeEventListener("aether:backend-recovered", onRecovered);
+  }, [loadData]);
+
   // Fetch data source status for the provenance badge
   useEffect(() => {
     api.dataSourcesStatus()
       .then((d) => setDataSources(d))
-      .catch(() => setDataSources({ waqi_configured: true, live_active: true }));
+      .catch(() => setDataSources({ waqi_configured: false, live_active: false }));
   }, []);
 
-  // Helper: compute relative time string
-  const relativeTime = (date: Date | null): string => {
-    if (!date) return "—";
-    const mins = Math.floor((Date.now() - date.getTime()) / 60000);
-    if (mins < 1) return "just now";
-    if (mins === 1) return "1 min ago";
-    return `${mins} min ago`;
+  // Helper: format exact local & UTC timestamp
+  const formatExactTimestamp = (date: Date | null): string => {
+    if (!date) return "Unavailable";
+    return date.toLocaleString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    });
   };
 
   useEffect(() => {
@@ -234,25 +309,56 @@ export default function DashboardPage() {
   useEffect(() => {
     if (typeof window === "undefined") return;
 
-    // Convert API_BASE HTTP protocol to WS protocol
-    const wsBase = API_BASE.startsWith("http")
-      ? API_BASE.replace(/^http/, "ws")
-      : `${window.location.protocol.replace(/^http/, "ws")}//${window.location.host}${API_BASE}`;
-    
-    const wsToken = typeof window !== "undefined" ? localStorage.getItem("aether_auth_token") : null;
-    const wsUrl = `${wsBase}/api/ws/live?city=${encodeURIComponent(city)}${wsToken ? `&token=${encodeURIComponent(wsToken)}` : ""}`;
+    // Build WebSocket URL from NEXT_PUBLIC_API_URL / AETHER_BACKEND_URL, aligning loopback hostname for session cookies
+    let resolvedWsBase = BACKEND_WS_BASE;
+    try {
+      const parsed = new URL(BACKEND_WS_BASE);
+      const isLoopback = (h: string) => h === "localhost" || h === "127.0.0.1";
+      if (isLoopback(parsed.hostname) && isLoopback(window.location.hostname)) {
+        parsed.hostname = window.location.hostname;
+        resolvedWsBase = parsed.toString().replace(/\/$/, "");
+      }
+    } catch {
+      // keep BACKEND_WS_BASE as-is
+    }
+    const wsUrl = `${resolvedWsBase}/api/ws/live?city=${encodeURIComponent(city)}`;
     console.log(`[AETHER WS] Connecting to: ${wsUrl}`);
-    
+
     let socket: WebSocket | null = null;
     let reconnectTimeout: NodeJS.Timeout;
+    let pollInterval: NodeJS.Timeout | null = null;
     let retries = 0;
     let isCancelled = false;
-    
+
+    const startPollingFallback = () => {
+      if (pollInterval || isCancelled) return;
+      pollInterval = setInterval(async () => {
+        if (isCancelled) return;
+        try {
+          const fresh = await api.liveAQI(city);
+          if (fresh && fresh.length > 0) {
+            setLiveData(fresh);
+            const aqis = fresh.filter((s) => s.aqi !== null).map((s) => s.aqi as number);
+            if (aqis.length > 0) {
+              setCityAvgAQI(Math.round(aqis.reduce((a, b) => a + b, 0) / aqis.length));
+            }
+          }
+        } catch {
+          // ignore transient poll errors
+        }
+      }, 30000);
+    };
+
     const connect = () => {
       if (isCancelled) return;
+      if (!authUser) {
+        // Unauthenticated citizens use 30s REST polling fallback without triggering WS 1008
+        startPollingFallback();
+        return;
+      }
       try {
         socket = new WebSocket(wsUrl);
-        
+
         socket.onopen = () => {
           if (isCancelled) {
             socket?.close();
@@ -261,14 +367,15 @@ export default function DashboardPage() {
           retries = 0;
           console.log(`[AETHER WS] Subscribed to live telemetry for ${city}`);
         };
-        
+
         socket.onmessage = (event) => {
+          if (isCancelled) return;
           try {
             const data = JSON.parse(event.data);
             if (data.type === "telemetry_update" && data.readings) {
               console.log(`[AETHER WS] Received live telemetry tick: ${data.readings.length} stations`);
               setLiveData(data.readings);
-              
+
               // Recompute average AQI
               const aqis = data.readings.filter((s: any) => s.aqi !== null).map((s: any) => s.aqi as number);
               if (aqis.length > 0) {
@@ -279,7 +386,7 @@ export default function DashboardPage() {
               setWsAlerts((prev) => {
                 const alertId = data.action_id ? `action-${data.action_id}-${data.alert_type}` : `alert-${Date.now()}-${data.alert_type || ""}`;
                 if (prev.some((a) => a.id === alertId)) return prev;
-                
+
                 const newAlert = {
                   id: alertId,
                   city: data.city || city,
@@ -298,41 +405,48 @@ export default function DashboardPage() {
             console.error("[AETHER WS] Error parsing message:", err);
           }
         };
-        
-        socket.onclose = () => {
+
+        socket.onclose = (ev) => {
           if (isCancelled) return;
+          // Stop WS reconnects on auth rejection (1008) or after 3 failed attempts; fall back to HTTP polling
+          if (ev.code === 1008 || retries >= 3) {
+            startPollingFallback();
+            return;
+          }
           retries++;
-          const delay = retries > 3 ? 60000 : 10000;
-          reconnectTimeout = setTimeout(connect, delay);
+          reconnectTimeout = setTimeout(connect, 10000);
         };
-        
+
         socket.onerror = () => {
           try {
             if (socket && socket.readyState === WebSocket.OPEN) socket.close();
-          } catch (_) {}
+          } catch (_) { }
         };
-      } catch (_) {}
+      } catch (_) {
+        startPollingFallback();
+      }
     };
-    
+
     connect();
-    
+
     return () => {
       isCancelled = true;
       clearTimeout(reconnectTimeout);
-      if (socket && socket.readyState === WebSocket.OPEN) {
+      if (pollInterval) clearInterval(pollInterval);
+      if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
         socket.close();
       }
     };
-  }, [city]);
+  }, [city, authUser]);
 
   // Reset wind override logic
   const handleResetWind = useCallback(() => {
     setIsWindOverridden(false);
     // Fetch live weather parameters
     api.currentWeather(city).then((w) => {
-      if (w) {
-        setWindSpeed(w.wind_speed || 6.5);
-        setWindDir(w.wind_dir || 180);
+      if (w && w.wind_speed !== null && w.wind_dir !== null) {
+        setWindSpeed(w.wind_speed ?? 0);
+        setWindDir(w.wind_dir ?? 0);
       }
     }).catch((err) => console.error(err));
   }, [city]);
@@ -349,13 +463,19 @@ export default function DashboardPage() {
   }, []);
 
   const applyDemoScenario = useCallback(
-    (scenario: (typeof DEMO_SCENARIOS)[number]) => {
+    (scenario: PolicyScenarioPreset) => {
       setTrafficReduction(scenario.trafficReduction);
       setConstructionHalt(scenario.constructionHalt);
       setIndustrialRestriction(scenario.industrialRestriction);
     },
     []
   );
+
+  const resetPolicySimulation = useCallback(() => {
+    setTrafficReduction(0);
+    setConstructionHalt(false);
+    setIndustrialRestriction(0);
+  }, []);
 
   // Satellite Swath Sweep Scan trigger
   // Satellite Swath Sweep Scan trigger
@@ -382,7 +502,9 @@ export default function DashboardPage() {
             setSatelliteGrid(res.grid);
             setSatelliteSource({
               source: res.source || "Unknown",
-              real_data: res.real_data ?? false,
+              source_classification: res.source_classification || res.source_type || "unavailable",
+              orbit_metadata_live: res.orbit_metadata_live ?? false,
+              surface_proxy_live: res.surface_proxy_live ?? false,
               orbit: (res as any).orbit,
               product_name: (res as any).product_name,
             });
@@ -485,7 +607,7 @@ export default function DashboardPage() {
             setTimelineWards(res.wards);
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }, 150);
     return () => {
       active = false;
@@ -493,14 +615,47 @@ export default function DashboardPage() {
     };
   }, [city, timelineOffset]);
 
+  useEffect(() => {
+    if (!heatmapData.length) {
+      setCityForecast([]);
+      return;
+    }
+    let active = true;
+    const anchor = heatmapData[0];
+    api
+      .forecast(anchor.lat, anchor.lon, city, 72)
+      .then((res) => {
+        if (active) setCityForecast(res.forecasts || []);
+      })
+      .catch(() => {
+        if (active) setCityForecast([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [city, heatmapData]);
+
+  const activeForecastPoints = forecast.length > 0 ? forecast : cityForecast;
+
   const simulatedHeatmapData = useMemo<HeatmapPoint[]>(() => {
-    const sourceData = timelineOffset !== 0 && timelineWards?.length ? timelineWards : heatmapData;
+    let sourceData = timelineOffset !== 0 && timelineWards?.length ? timelineWards : heatmapData;
+    if (timelineOffset > 0 && !timelineWards?.length && activeForecastPoints.length > 0 && cityAvgAQI && cityAvgAQI > 0) {
+      const targetPt = activeForecastPoints.find((p) => p.horizon_hours === timelineOffset);
+      if (targetPt) {
+        const ratio = Math.max(0.35, Math.min(2.2, targetPt.predicted_aqi / cityAvgAQI));
+        sourceData = heatmapData.map((w) => {
+          if (w.aqi === null) return w;
+          const est = Math.max(15, Math.round(w.aqi * ratio));
+          return { ...w, aqi: est, category: getAQILevel(est).label };
+        });
+      }
+    }
     if (!simulatedWards) return sourceData;
     return sourceData.map((w) => {
       const simAqi = simulatedWards[w.ward_id];
-      if (simAqi !== undefined && heatmapData.length) {
+      if (simAqi !== undefined && heatmapData.length && w.aqi !== null) {
         const liveMatch = heatmapData.find((lw) => lw.ward_id === w.ward_id);
-        const ratio = liveMatch && liveMatch.aqi > 0 ? simAqi / liveMatch.aqi : 1;
+        const ratio = liveMatch && liveMatch.aqi && liveMatch.aqi > 0 ? simAqi / liveMatch.aqi : 1;
         const adjusted = Math.max(15, Math.round(w.aqi * ratio));
         return {
           ...w,
@@ -510,9 +665,11 @@ export default function DashboardPage() {
       }
       return w;
     });
-  }, [heatmapData, timelineWards, simulatedWards, timelineOffset]);
+  }, [heatmapData, timelineWards, simulatedWards, timelineOffset, activeForecastPoints, cityAvgAQI]);
 
+  const wardReqIdRef = useRef(0);
   const handleWardClick = useCallback(async (wardId: number) => {
+    const reqId = ++wardReqIdRef.current;
     setSidebarOpen(true);
     setSelectedWard(null);
     setForecast([]);
@@ -526,6 +683,7 @@ export default function DashboardPage() {
         api.wardDetail(wardId),
         api.attribution(wardId),
       ]);
+      if (reqId !== wardReqIdRef.current) return;
       const matchingHeatmap = heatmapData.find((w) => w.ward_id === wardId);
       if (matchingHeatmap && matchingHeatmap.aqi !== null) {
         wardDetail.aqi = matchingHeatmap.aqi;
@@ -535,7 +693,6 @@ export default function DashboardPage() {
       setSelectedWardName(wardDetail.name);
       setAttribution(attr);
 
-      // Fetch forecast (respect developer override stored on window.__AETHER_FORECAST_MODE)
       const mode = (typeof window !== "undefined" && (window as any).__AETHER_FORECAST_MODE) || "auto";
       const fcResponse = await api.getBestForecast(
         wardDetail.lat,
@@ -545,23 +702,37 @@ export default function DashboardPage() {
         mode === "fallback",
         mode === "advanced"
       );
+      if (reqId !== wardReqIdRef.current) return;
       setForecast(fcResponse.forecasts);
       setForecastAttribution(fcResponse.feature_attribution || null);
       setForecastMetadata({
-        model: fcResponse.forecasts[0]?.method || "Model Fallback",
-        rmse_24h: (fcResponse as any).rmse_24h || 10.5,
-        rmse_72h: (fcResponse as any).rmse_72h || 18.3,
+        model: fcResponse.forecasts[0]?.method || "Persistence+Weather",
+        rmse_24h: typeof (fcResponse as any).rmse_24h === "number" ? (fcResponse as any).rmse_24h : null,
+        rmse_72h: typeof (fcResponse as any).rmse_72h === "number" ? (fcResponse as any).rmse_72h : null,
         nodes: (fcResponse as any).graph_nodes,
         edges: (fcResponse as any).graph_edges,
       });
     } catch (e) {
+      if (reqId !== wardReqIdRef.current) return;
       console.error("Failed to load ward details:", e);
       setSelectedWard(null);
       setWardError("Could not load ward intelligence. Please try again.");
     } finally {
-      setWardLoading(false);
+      if (reqId === wardReqIdRef.current) {
+        setWardLoading(false);
+      }
     }
   }, [city, heatmapData, setSelectedWardId, setSelectedWardName]);
+
+  useEffect(() => {
+    if (!pendingWardIdRef.current || heatmapData.length === 0) return;
+    const target = heatmapData.find((w) => w.ward_id === pendingWardIdRef.current);
+    pendingWardIdRef.current = null;
+    if (target) {
+      setFlyToTarget({ lat: target.lat, lon: target.lon, zoom: 14, key: Date.now() });
+      void handleWardClick(target.ward_id);
+    }
+  }, [heatmapData, handleWardClick]);
 
 
 
@@ -569,23 +740,23 @@ export default function DashboardPage() {
   const costBenefits = useMemo(() => {
     if (!selectedWard) return null;
     const pop = selectedWard.population || 120000;
-    
+
     // Economic costs (INR in Lakhs per day)
-    const trafficCost = parseFloat((trafficReduction * 0.12).toFixed(2)); 
+    const trafficCost = parseFloat((trafficReduction * 0.12).toFixed(2));
     const constructionCost = constructionHalt ? 6.5 : 0.0;
     const industrialCost = parseFloat((industrialRestriction * 0.28).toFixed(2));
     const totalCost = parseFloat((trafficCost + constructionCost + industrialCost).toFixed(2));
-    
+
     // Health benefits based on simulated AQI drop
     const originalAqi = selectedWard.aqi || 150;
     const simulatedAqi = simulatedWards ? (simulatedWards[selectedWard.id] || originalAqi) : originalAqi;
     const aqiDrop = Math.max(0, originalAqi - simulatedAqi);
-    
+
     // Estimate hospitalizations avoided: 1 hospitalization per day per 100K people per 20 AQI points drop
     const hospitalAvoided = parseFloat(((aqiDrop / 20) * (pop / 100000) * 1.25).toFixed(2));
     // Economic health savings: ₹1.8 Lakhs per hospitalization avoided (in hospital beds, loss of wages, drugs)
     const healthSavings = parseFloat((hospitalAvoided * 1.8).toFixed(2));
-    
+
     // Net efficiency index (ROI)
     let roi = "0.0x";
     let roiColor = "text-gray-400";
@@ -600,7 +771,7 @@ export default function DashboardPage() {
         roiColor = "text-red-400";
       }
     }
-    
+
     return {
       trafficCost,
       constructionCost,
@@ -658,7 +829,7 @@ export default function DashboardPage() {
   ]);
 
   const activeScenarioId = useMemo(() => {
-    const match = DEMO_SCENARIOS.find(
+    const match = POLICY_SCENARIOS.find(
       (scenario) =>
         scenario.trafficReduction === trafficReduction &&
         scenario.constructionHalt === constructionHalt &&
@@ -667,733 +838,543 @@ export default function DashboardPage() {
     return match?.id ?? null;
   }, [trafficReduction, constructionHalt, industrialRestriction]);
 
+  const committeeObjective = useMemo(() => {
+    if (!hasActiveSimulation || !interventionSummary || !costBenefits) return "";
+    return `Evaluate and formalize simulated policy package (${interventionSummary.actions.join(
+      " + "
+    )}) projected to cut AQI by ${costBenefits.aqiDrop.toFixed(1)} points and avoid ${
+      costBenefits.hospitalAvoided
+    } hospitalizations/day (ROI ${costBenefits.roi}).`;
+  }, [hasActiveSimulation, interventionSummary, costBenefits]);
+
+  const committeeTargetType = useMemo(() => {
+    if (industrialRestriction >= trafficReduction && industrialRestriction > 0) {
+      return "Industrial Restriction";
+    }
+    if (trafficReduction > 0) return "Traffic Restriction";
+    if (constructionHalt) return "Construction Halt";
+    return "Industrial Restriction";
+  }, [industrialRestriction, trafficReduction, constructionHalt]);
+
   const cityLevel = getAQILevel(cityAvgAQI);
 
+  const headerActions = (
+    <div className="flex items-center gap-1.5 whitespace-nowrap">
+      <button
+        onClick={loadBriefing}
+        style={{ backgroundColor: "var(--accent-solid)", color: "var(--on-accent)" }}
+        className="flex text-[11px] bg-accent-solid hover:bg-orange-400 text-on-accent font-semibold py-1 px-2.5 rounded-lg items-center gap-1 transition-all cursor-pointer shrink-0"
+        title="AI Briefing"
+      >
+        <Sparkles className="w-3.5 h-3.5" />
+        <span className="hidden xl:inline">Briefing</span>
+      </button>
+      <button
+        onClick={() => {
+          setDiagnosticsOpen(!diagnosticsOpen);
+          setBriefingOpen(false);
+          setCalibrationOpen(false);
+        }}
+        title="Sensor Health"
+        aria-label="Sensor Health"
+        className={`p-1.5 rounded-lg border transition-colors cursor-pointer shrink-0 ${diagnosticsOpen
+          ? "bg-orange-500/15 border-orange-500/40 text-orange-500"
+          : "bg-surface-elevated border-border-subtle text-text-secondary hover:text-orange-500 hover:border-orange-500/40"
+          }`}
+      >
+        <Activity className="w-3.5 h-3.5" />
+      </button>
+      <AlertNotificationSystem liveAQI={liveData} city={city} wsAlerts={wsAlerts} />
+      <button
+        onClick={loadData}
+        className="p-1.5 rounded-lg bg-surface-elevated border border-border-subtle text-text-secondary hover:text-orange-500 hover:border-orange-500/40 transition-colors cursor-pointer shrink-0"
+        title="Refresh data"
+        aria-label="Refresh data"
+      >
+        <RefreshCw className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  );
+
   return (
-    <AppShell city={city} liveAQI={cityAvgAQI}>
-    <div className="flex flex-col h-full bg-gray-950 overflow-hidden">
-      {/* ── Top Navigation Bar ─────────────────────────────────────── */}
-      <header className="flex-none z-[1100] flex flex-wrap items-center justify-between px-3 sm:px-4 py-2 bg-gray-950/95 backdrop-blur-md border-b border-white/8 shadow-md gap-2">
-        {/* Left: Page title + live indicator */}
-        <div className="flex items-center gap-3 flex-none">
-          <h1 className="font-semibold text-sm text-gray-200 tracking-tight">Situation Room</h1>
-          <div className="flex items-center gap-1.5 text-[11px] text-gray-500">
-            <div className="status-live animate-pulse" />
-            <span suppressHydrationWarning>{lastUpdated ? relativeTime(lastUpdated) : "Live"}</span>
+    <AppShell city={city} liveAQI={cityAvgAQI} headerActions={headerActions}>
+      <div className="flex flex-col h-full bg-surface text-text-primary overflow-hidden">
+
+
+
+        {/* ── Main Content ──────────────────────────────────────────────── */}
+        <div className="flex flex-1 overflow-hidden relative">
+
+          {/* ── Map (full width behind sidebar) ───────────────────────── */}
+          <div className="flex-1 relative">
+            {/* Scanning sweep animation overlay */}
+            {scanning && (
+              <div className="absolute inset-0 z-[500] pointer-events-none overflow-hidden rounded-none">
+                <div className="w-full h-1 bg-gradient-to-r from-transparent via-orange-500 to-transparent shadow-[0_0_15px_#f97316] animate-scan" />
+                <div className="absolute inset-0 bg-orange-500/5 animate-pulse" />
+              </div>
+            )}
+            {error ? (
+              <div className="flex items-center justify-center h-full w-full bg-surface/90 absolute inset-0 z-50 p-4">
+                <div className="text-center p-6 border border-red-500/30 bg-surface-2 max-w-md rounded-2xl shadow-xl space-y-3">
+                  <div className="w-10 h-10 rounded-full bg-red-500/15 text-red-500 flex items-center justify-center mx-auto">
+                    <Activity className="w-5 h-5" />
+                  </div>
+                  <p className="text-text-primary font-semibold text-sm">{error}</p>
+                  <p className="text-text-muted text-xs">Check your connection or retry fetching live station telemetry.</p>
+                  <button
+                    onClick={() => {
+                      setError(null);
+                      loadData();
+                    }}
+                    className="px-5 py-2 bg-accent-solid hover:bg-orange-400 text-on-accent font-bold text-xs rounded-lg transition-all cursor-pointer active:scale-[0.98]"
+                  >
+                    Retry
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <AetherMap
+                  liveData={liveData}
+                  heatmapData={simulatedHeatmapData}
+                  onWardClick={handleWardClick}
+                  selectedWardId={selectedWard?.id}
+                  city={city}
+                  showWind={showWind}
+                  windSpeed={windSpeed}
+                  windDir={windDir}
+                  showSatellite={showSatellite}
+                  satelliteGrid={satelliteGrid}
+                  showRoute={showRoute}
+                  wardDetail={selectedWard}
+                  citizenReports={citizenReports}
+                  showCitizenReports={showCitizenReports}
+                  onUpvoteReport={handleUpvoteReport}
+                  commuteRoute={activeCommuteRoute}
+                  showHotspots={showHotspots}
+                  flyToTarget={flyToTarget}
+                />
+                {loading && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="absolute top-3 left-1/2 -translate-x-1/2 z-[800] flex items-center gap-2 rounded-full px-3.5 py-1.5 bg-surface-2/95 backdrop-blur-md border border-border-subtle shadow-md text-xs font-medium text-text-primary pointer-events-none"
+                  >
+                    <span className="w-3 h-3 border-2 border-orange-500 border-t-transparent rounded-full animate-spin shrink-0" />
+                    <span>{slowLoad ? "Waking up the server, this can take a few seconds…" : `Syncing ${city} telemetry…`}</span>
+                  </div>
+                )}
+              </>
+            )}
+
+            {/* Interactive 48h to 72h Timeline Scrubber */}
+            {!loading && (
+              <>
+                <SpatialCopilotBar
+                  city={city}
+                  heatmapData={simulatedHeatmapData}
+                  cityAvgAQI={
+                    timelineOffset !== 0 || hasActiveSimulation
+                      ? Math.round(
+                          simulatedHeatmapData.reduce((s, w) => s + (w.aqi ?? 0), 0) /
+                            Math.max(1, simulatedHeatmapData.length)
+                        )
+                      : cityAvgAQI
+                  }
+                  windSpeed={windSpeed}
+                  windDir={windDir}
+                  cleanCanvas={cleanCanvas}
+                  onToggleCleanCanvas={() => {
+                    setCleanCanvas((prev) => {
+                      const next = !prev;
+                      if (next) setSidebarOpen(false);
+                      return next;
+                    });
+                  }}
+                  onFlyToWard={(ward) => {
+                    setFlyToTarget({ lat: ward.lat, lon: ward.lon, zoom: 14, key: Date.now() });
+                    void handleWardClick(ward.ward_id);
+                  }}
+                  onToggleLayers={(patch) => {
+                    if (typeof patch.showWind === "boolean") setShowWind(patch.showWind);
+                    if (typeof patch.showHotspots === "boolean") setShowHotspots(patch.showHotspots);
+                    if (typeof patch.showSatellite === "boolean") setShowSatellite(patch.showSatellite);
+                    if (typeof patch.showCitizenReports === "boolean") setShowCitizenReports(patch.showCitizenReports);
+                    if (typeof patch.showRoute === "boolean") setShowRoute(patch.showRoute);
+                  }}
+                  onJumpTimeline={(offsetHours) => setTimelineOffset(offsetHours)}
+                  onOpenCommuteModal={() => setCommuteModalOpen(true)}
+                  onOpenCommittee={selectedWard ? () => setCommitteeOpen(true) : undefined}
+                />
+                <TimelineScrubber
+                  currentOffset={timelineOffset}
+                  onChangeOffset={setTimelineOffset}
+                  city={city}
+                  isMock={usingMock}
+                  cityAvgAQI={cityAvgAQI}
+                  forecastPoints={activeForecastPoints}
+                />
+              </>
+            )}
+
+
+
+            {/* Single Compact Status Pill */}
+            {!loading && (
+              <div className="hidden sm:flex items-center gap-2 absolute top-3 right-3 z-[800] rounded-full px-3 py-1.5 bg-surface-2/95 backdrop-blur-md border border-border-subtle shadow-md text-[11px] font-mono text-text-secondary pointer-events-none">
+                <span className={`w-1.5 h-1.5 rounded-full ${usingMock ? "bg-amber-500" : "bg-emerald-500 animate-pulse"}`} />
+                {usingMock && (
+                  <span className="text-amber-700 dark:text-amber-300 font-semibold">Demo data · live feed unavailable ·</span>
+                )}
+                <span>{liveData.length} stations · {heatmapData.length} wards</span>
+                {weatherData && (
+                  <>
+                    <span className="text-border-hover">·</span>
+                    <span>{weatherData.temp_c}°C</span>
+                  </>
+                )}
+                {lastUpdated && (
+                  <>
+                    <span className="text-border-hover">·</span>
+                    <span className="text-text-muted">{lastUpdated.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</span>
+                  </>
+                )}
+                {showDownlinkHUD && (
+                  <>
+                    <span className="text-border-hover">·</span>
+                    <span className="text-orange-500 font-semibold">S5P Downlink</span>
+                  </>
+                )}
+              </div>
+            )}
+
+
+            {/* AI Strategic Executive Briefing Modal */}
+            <BriefingModal
+              isOpen={briefingOpen}
+              onClose={() => {
+                setBriefingOpen(false);
+                if (typeof window !== "undefined" && window.speechSynthesis) {
+                  window.speechSynthesis.cancel();
+                  setSpeaking(false);
+                }
+              }}
+              briefingLoading={briefingLoading}
+              briefingText={briefingText}
+              speaking={speaking}
+              onToggleSpeak={handleSpeak}
+            />
+
+            {/* Sensor Diagnostics Modal */}
+            {diagnosticsOpen && (
+              <div className="fixed inset-0 z-[1200] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+                <div className="relative bg-gray-950 border border-white/10 rounded-2xl shadow-2xl p-4 w-full max-w-2xl max-h-[85vh] overflow-y-auto animate-slide-up">
+                  <button
+                    onClick={() => setDiagnosticsOpen(false)}
+                    className="absolute top-4 right-4 text-gray-500 hover:text-gray-300 text-sm z-50 cursor-pointer p-1"
+                  >
+                    ✕ Close
+                  </button>
+                  <SensorDiagnostics city={city} />
+                </div>
+              </div>
+            )}
+
+            {/* Multi-Agent Consensus Room Modal */}
+            {selectedWard && (
+              <AgentCommitteeModal
+                isOpen={committeeOpen}
+                onClose={() => setCommitteeOpen(false)}
+                wardId={selectedWard.id}
+                wardName={selectedWard.name}
+                city={city}
+                initialObjective={committeeObjective}
+                initialTargetType={committeeTargetType}
+              />
+            )}
+
+            {/* Satellite Calibration Modal */}
+            {calibrationOpen && (
+              <div className="fixed inset-0 z-[1200] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+                <div className="relative bg-gray-950 border border-white/10 rounded-2xl shadow-2xl p-4 w-full max-w-2xl max-h-[85vh] overflow-y-auto animate-slide-up">
+                  <button
+                    onClick={() => setCalibrationOpen(false)}
+                    className="absolute top-4 right-4 text-gray-500 hover:text-gray-300 text-sm z-50 cursor-pointer p-1"
+                  >
+                    ✕ Close
+                  </button>
+                  <SatelliteCalibration city={city} />
+                </div>
+              </div>
+            )}
+
+
+            {/* Live Policy Simulator Trigger & Floating Drawer */}
+            {!loading && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setPolicyDrawerOpen((v) => !v)}
+                  className={`absolute top-3 right-3 sm:top-13 sm:right-3 z-[820] flex items-center gap-1.5 px-3 py-1.5 rounded-full border shadow-xl text-xs font-bold transition-all cursor-pointer pointer-events-auto ${
+                    policyDrawerOpen || hasActiveSimulation
+                      ? "bg-orange-500 text-white border-orange-400"
+                      : "bg-surface-2/95 backdrop-blur-md border-border-subtle text-text-primary hover:border-orange-500/40"
+                  }`}
+                >
+                  <Sliders className="w-3.5 h-3.5" />
+                  <span>Policy Simulator</span>
+                  {hasActiveSimulation && costBenefits && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-black/25 text-[10px] font-mono">
+                      -{costBenefits.aqiDrop.toFixed(0)} AQI
+                    </span>
+                  )}
+                </button>
+                <PolicySimulatorDrawer
+                  open={policyDrawerOpen}
+                  onClose={() => setPolicyDrawerOpen(false)}
+                  wardName={selectedWard?.name}
+                  city={city}
+                  trafficReduction={trafficReduction}
+                  onChangeTrafficReduction={setTrafficReduction}
+                  constructionHalt={constructionHalt}
+                  onChangeConstructionHalt={setConstructionHalt}
+                  industrialRestriction={industrialRestriction}
+                  onChangeIndustrialRestriction={setIndustrialRestriction}
+                  activeScenarioId={activeScenarioId}
+                  onApplyScenario={applyDemoScenario}
+                  onReset={resetPolicySimulation}
+                  costBenefits={costBenefits}
+                  projectedAQI={interventionSummary?.projectedAQI ?? null}
+                  hasActiveSimulation={hasActiveSimulation}
+                  simulating={simulating}
+                  onConveneCommittee={() => {
+                    if (selectedWard) {
+                      setCommitteeOpen(true);
+                    } else if (simulatedHeatmapData[0]) {
+                      void handleWardClick(simulatedHeatmapData[0].ward_id);
+                      setCommitteeOpen(true);
+                    }
+                  }}
+                />
+              </>
+            )}
+
+            {/* Mobile Layers Floating Pill (< 768px, anchored to map container) */}
+            <button
+              onClick={() => setMobileLayersOpen(true)}
+              className="md:hidden absolute top-3 left-3 z-[850] flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-2/95 backdrop-blur-md border border-border-subtle shadow-lg text-xs font-semibold text-text-primary cursor-pointer"
+            >
+              <Layers className="w-3.5 h-3.5 text-orange-500" />
+              <span>Layers</span>
+            </button>
+
+            {/* Mobile Layers Bottom Sheet */}
+            <BottomSheet
+              open={mobileLayersOpen}
+              onClose={() => setMobileLayersOpen(false)}
+              title="Map Layers & AQI Legend"
+            >
+              <div className="space-y-3">
+                <MapLayersPanel
+                  minimized={false}
+                  onToggleMinimize={() => { }}
+                  showWind={showWind}
+                  onToggleWind={setShowWind}
+                  windDir={windDir}
+                  onChangeWindDir={(val) => {
+                    setWindDir(val);
+                    setIsWindOverridden(true);
+                  }}
+                  windSpeed={windSpeed}
+                  onChangeWindSpeed={(val) => {
+                    setWindSpeed(val);
+                    setIsWindOverridden(true);
+                  }}
+                  isWindOverridden={isWindOverridden}
+                  onResetWind={handleResetWind}
+                  showCitizenReports={showCitizenReports}
+                  onToggleCitizenReports={setShowCitizenReports}
+                  showSatellite={showSatellite}
+                  onToggleSatellite={setShowSatellite}
+                  scanning={scanning}
+                  onRunTelemetryScan={() => {
+                    setMobileLayersOpen(false);
+                    setScanning(true);
+                    setShowDownlinkHUD(false);
+                    setTimeout(() => {
+                      setScanning(false);
+                      setShowDownlinkHUD(true);
+                    }, 2500);
+                  }}
+                  showRoute={showRoute}
+                  onToggleRoute={setShowRoute}
+                  hasSelectedWard={!!selectedWard}
+                  showHotspots={showHotspots}
+                  onToggleHotspots={setShowHotspots}
+                  onOpenCommuteModal={() => {
+                    setMobileLayersOpen(false);
+                    setCommuteModalOpen(true);
+                  }}
+                  hasCommuteRoute={!!activeCommuteRoute}
+                  onClearCommuteRoute={() => setActiveCommuteRoute(null)}
+                  onToggleCalibration={() => {
+                    setMobileLayersOpen(false);
+                    setCalibrationOpen(!calibrationOpen);
+                    setBriefingOpen(false);
+                    setDiagnosticsOpen(false);
+                  }}
+                />
+                <div className="rounded-xl p-3 border border-border-subtle bg-surface-elevated text-[10px] text-text-secondary space-y-2">
+                  <p className="font-bold text-[9px] uppercase tracking-wider text-orange-500">CPCB AQI Scale</p>
+                  <div className="grid grid-cols-2 gap-x-2.5 gap-y-1.5">
+                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#00e400] flex-none" />0–50 Good</span>
+                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#92d050] flex-none" />51–100 Satis.</span>
+                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#ffff00] flex-none" />101–200 Mod.</span>
+                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#ff7e00] flex-none" />201–300 Poor</span>
+                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#ff0000] flex-none" />301–400 V.Poor</span>
+                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#7e0023] flex-none" />401+ Severe</span>
+                  </div>
+                </div>
+              </div>
+            </BottomSheet>
+
+            {/* Desktop Left Side Info Column (>= 768px) */}
+            {!cleanCanvas && (
+            <div className="hidden md:flex absolute top-3 left-3 z-[800] max-w-[calc(100vw-24px)] max-h-[calc(100%-8rem)] overflow-y-auto pr-1 flex-col items-start gap-3 pointer-events-auto">
+
+              {/* Floating Weather/Map Layer Control Panel */}
+              <MapLayersPanel
+                minimized={controlsMinimized}
+                onToggleMinimize={() => setControlsMinimized(!controlsMinimized)}
+                showWind={showWind}
+                onToggleWind={setShowWind}
+                windDir={windDir}
+                onChangeWindDir={(val) => {
+                  setWindDir(val);
+                  setIsWindOverridden(true);
+                }}
+                windSpeed={windSpeed}
+                onChangeWindSpeed={(val) => {
+                  setWindSpeed(val);
+                  setIsWindOverridden(true);
+                }}
+                isWindOverridden={isWindOverridden}
+                onResetWind={handleResetWind}
+                showCitizenReports={showCitizenReports}
+                onToggleCitizenReports={setShowCitizenReports}
+                showSatellite={showSatellite}
+                onToggleSatellite={setShowSatellite}
+                scanning={scanning}
+                onRunTelemetryScan={() => {
+                  setScanning(true);
+                  setShowDownlinkHUD(false);
+                  setTimeout(() => {
+                    setScanning(false);
+                    setShowDownlinkHUD(true);
+                  }, 2500);
+                }}
+                showRoute={showRoute}
+                onToggleRoute={setShowRoute}
+                hasSelectedWard={!!selectedWard}
+                showHotspots={showHotspots}
+                onToggleHotspots={setShowHotspots}
+                onOpenCommuteModal={() => setCommuteModalOpen(true)}
+                hasCommuteRoute={!!activeCommuteRoute}
+                onClearCommuteRoute={() => setActiveCommuteRoute(null)}
+                onToggleCalibration={() => {
+                  setCalibrationOpen(!calibrationOpen);
+                  setBriefingOpen(false);
+                  setDiagnosticsOpen(false);
+                }}
+              />
+
+              <div className="flex flex-col sm:flex-row items-end gap-3">
+                {/* CPCB AQI Scale Panel */}
+                <div className="rounded-xl p-3 w-56 flex-none border border-border-subtle shadow-lg bg-surface-2/95 backdrop-blur-md text-[10px] text-text-secondary space-y-2">
+                  <p className="font-bold text-[9px] uppercase tracking-wider text-orange-500">CPCB AQI Scale</p>
+                  <div className="grid grid-cols-2 gap-x-2.5 gap-y-1.5">
+                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#00e400] flex-none" />0–50 Good</span>
+                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#92d050] flex-none" />51–100 Satis.</span>
+                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#ffff00] flex-none" />101–200 Mod.</span>
+                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#ff7e00] flex-none" />201–300 Poor</span>
+                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#ff0000] flex-none" />301–400 V.Poor</span>
+                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#7e0023] flex-none" />401+ Severe</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            )}
           </div>
+
+          {/* ── Intelligence Side Panel (Docked Desktop / Bottom Sheet Mobile) ── */}
+          <WardIntelligenceDrawer
+            open={sidebarOpen}
+            onClose={() => setSidebarOpen(false)}
+            city={city}
+            wardLoading={wardLoading}
+            wardError={wardError}
+            selectedWard={selectedWard}
+            liveData={liveData}
+            dataSources={dataSources}
+            attribution={attribution}
+            forecast={forecast}
+            forecastAttribution={forecastAttribution}
+            forecastMetadata={forecastMetadata}
+            hasActiveSimulation={hasActiveSimulation}
+            timelineOffset={timelineOffset}
+            displayedWardAqi={
+              selectedWard
+                ? (simulatedHeatmapData.find((w) => w.ward_id === selectedWard.id)?.aqi ??
+                  selectedWard.aqi)
+                : null
+            }
+            costBenefits={costBenefits}
+            interventionSummary={interventionSummary}
+            onOpenPolicySimulator={() => setPolicyDrawerOpen(true)}
+            onOpenCommittee={() => setCommitteeOpen(true)}
+          />
         </div>
 
-        {/* Centre: Weather strip */}
-        {weatherData && (
-          <div className="hidden md:flex items-center gap-2 text-[11px] text-slate-400 font-mono bg-slate-900/50 border border-white/5 px-3 py-1 rounded-full">
-            <span className="text-slate-300">🌡️ {weatherData.temp_c}°C</span>
-            <span className="w-px h-3 bg-slate-700" />
-            <span className="text-slate-300">💧 {weatherData.humidity_pct}%</span>
-            <span className="w-px h-3 bg-slate-700" />
-            <span className="text-slate-300">💨 {weatherData.wind_speed} km/h</span>
+        {/* ── Bottom Ticker ─────────────────────────────────────────────── */}
+        {tickerItems.length > 0 && (
+          <div className="flex-none h-8 bg-surface-2/95 border-t border-border-subtle flex items-center overflow-hidden z-50">
+            <div className="flex-none px-3 text-[10px] font-bold text-orange-500 uppercase tracking-wider border-r border-border-subtle mr-3 whitespace-nowrap">
+              LIVE
+            </div>
+            <div className="ticker-container flex-1">
+              <div className="ticker-content text-xs text-text-muted">
+                {tickerItems.join("  ·  ")}  ·
+                {tickerItems.join("  ·  ")}
+              </div>
+            </div>
           </div>
         )}
 
-        {/* Right: Controls group */}
-        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-          {/* Data source provenance badge */}
-          {(() => {
-            const isLive = dataSources ? (dataSources.waqi_configured !== false || dataSources.live_active) : true;
-            const freshnessList = liveData
-              .map((s) => s.freshness_minutes)
-              .filter((m): m is number => typeof m === "number");
-            const minFreshness = freshnessList.length > 0 ? Math.min(...freshnessList) : null;
-            const staleCount = liveData.filter((s) => s.stale).length;
-            return (
-              <div className="hidden lg:flex items-center gap-1.5">
-                <ProvenanceBadge
-                  sourceType={isLive ? "measured" : "interpolated"}
-                  label={
-                    !isLive
-                      ? "Fallback Mode"
-                      : staleCount > 0
-                        ? `WAQI Live (${staleCount} stale)`
-                        : "WAQI/CPCB Live"
-                  }
-                  freshnessMinutes={minFreshness}
-                  stale={staleCount > 0}
-                />
-              </div>
-            );
-          })()}
-
-          {/* City selector */}
-          <select
-            value={city}
-            onChange={(e) => {
-              setCity(e.target.value);
-              setSelectedWard(null);
-              setSidebarOpen(false);
-              setTrafficReduction(0);
-              setConstructionHalt(false);
-              setIndustrialRestriction(0);
-              if (typeof window !== "undefined" && window.speechSynthesis) {
-                window.speechSynthesis.cancel();
-                setSpeaking(false);
-              }
-              setBriefingOpen(false);
-            }}
-            className="text-xs bg-gray-800/80 border border-gray-700 text-gray-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-orange-500 cursor-pointer font-medium"
-          >
-            {CITIES.map((c) => (
-              <option key={c} value={c}>{c}</option>
-            ))}
-          </select>
-
-          {/* AI Executive Briefing */}
-          <button
-            onClick={loadBriefing}
-            className="flex text-xs bg-orange-500 hover:bg-orange-400 text-white font-semibold py-1.5 px-2.5 sm:px-3 rounded-lg items-center gap-1.5 shadow-lg shadow-orange-500/20 transition-all border border-orange-400/40 cursor-pointer"
-          >
-            ✨ <span className="hidden sm:inline">Briefing</span>
-          </button>
-
-          {/* Sensor Diagnostics */}
-          <button
-            onClick={() => {
-              setDiagnosticsOpen(!diagnosticsOpen);
-              setBriefingOpen(false);
-              setCalibrationOpen(false);
-            }}
-            title="Sensor Health"
-            className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
-              diagnosticsOpen
-                ? "bg-orange-500/15 border-orange-500/40 text-orange-400"
-                : "bg-gray-800/80 border-gray-700 text-gray-400 hover:text-orange-400 hover:border-orange-500"
-            }`}
-          >
-            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-              <path d="M9 3H5a2 2 0 00-2 2v4m6-6h10a2 2 0 012 2v4M9 3v18m0 0h10a2 2 0 002-2V9M9 21H5a2 2 0 01-2-2V9m0 0h18" />
-            </svg>
-          </button>
-
-          {/* Alert Notification Bell */}
-          <AlertNotificationSystem liveAQI={liveData} city={city} wsAlerts={wsAlerts} />
-
-          {/* Voice Controller */}
-          <VoiceController
-            city={city}
-            setCity={setCity}
-            setSelectedWard={(w) => {
-              if (w) handleWardClick(w.id);
-              else setSelectedWard(null);
-            }}
-            wards={wards}
-            showWind={showWind}
-            setShowWind={setShowWind}
-            showSatellite={showSatellite}
-            setShowSatellite={setShowSatellite}
-            showCitizenReports={showCitizenReports}
-            setShowCitizenReports={setShowCitizenReports}
-            onConveneCommittee={() => setCommitteeOpen(true)}
-            onTriggerVoiceBriefing={loadBriefing}
-            setTrafficReduction={setTrafficReduction}
-            setConstructionHalt={setConstructionHalt}
-            setIndustrialRestriction={setIndustrialRestriction}
-            inline={true}
-          />
-
-          {/* Refresh */}
-          <button
-            onClick={loadData}
-            className="p-1.5 rounded-lg bg-gray-800/80 border border-gray-700 text-gray-400 hover:text-orange-400 hover:border-orange-500 transition-colors cursor-pointer"
-            title="Refresh data"
-          >
-            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-              <path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-            </svg>
-          </button>
-        </div>
-      </header>
-
-
-
-      {/* ── Main Content ──────────────────────────────────────────────── */}
-      <div className="flex flex-1 overflow-hidden relative">
-
-        {/* ── Map (full width behind sidebar) ───────────────────────── */}
-        <div className="flex-1 relative">
-          {/* Scanning sweep animation overlay */}
-          {scanning && (
-            <div className="absolute inset-0 z-[500] pointer-events-none overflow-hidden rounded-none">
-              <div className="w-full h-1 bg-gradient-to-r from-transparent via-orange-500 to-transparent shadow-[0_0_15px_#f97316] animate-scan" />
-              <div className="absolute inset-0 bg-orange-500/5 animate-pulse" />
-            </div>
-          )}
-          {error ? (
-            <div className="flex items-center justify-center h-full w-full bg-gray-950/80 absolute inset-0 z-50">
-              <div className="text-center glass-card p-6 border border-red-500/30 bg-red-950/20 max-w-md rounded-2xl">
-                <span className="text-4xl mb-4 block">⚠️</span>
-                <p className="text-gray-200 font-semibold mb-4">{error}</p>
-                <button
-                  onClick={() => {
-                    setError(null);
-                    loadData();
-                  }}
-                  className="px-6 py-2 bg-red-600 hover:bg-red-500 text-white font-bold rounded-lg transition-all cursor-pointer"
-                >
-                  Retry
-                </button>
-              </div>
-            </div>
-          ) : loading ? (
-            <div className="flex items-center justify-center h-full">
-              <div className="text-center animate-slide-up">
-                <div className="w-16 h-16 border-2 border-orange-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-                <p className="text-gray-300 font-medium">Loading {city} air quality data...</p>
-                <p className="text-gray-600 text-sm mt-1">Fetching live CPCB station readings</p>
-              </div>
-            </div>
-          ) : (
-            <AetherMap
-              liveData={liveData}
-              heatmapData={simulatedHeatmapData}
-              onWardClick={handleWardClick}
-              selectedWardId={selectedWard?.id}
-              city={city}
-              showWind={showWind}
-              windSpeed={windSpeed}
-              windDir={windDir}
-              showSatellite={showSatellite}
-              satelliteGrid={satelliteGrid}
-              showRoute={showRoute}
-              wardDetail={selectedWard}
-              citizenReports={citizenReports}
-              showCitizenReports={showCitizenReports}
-              onUpvoteReport={handleUpvoteReport}
-              commuteRoute={activeCommuteRoute}
-              showHotspots={showHotspots}
-            />
-          )}
-
-          {/* Interactive 48h to 72h Timeline Scrubber */}
-          {!loading && (
-            <TimelineScrubber
-              currentOffset={timelineOffset}
-              onChangeOffset={setTimelineOffset}
-              city={city}
-            />
-          )}
-
-
-
-          {/* Station count badge */}
-          {!loading && (
-            <div className="hidden md:block absolute top-3 left-1/2 -translate-x-1/2 z-[800] glass-card px-3 py-1.5 text-xs text-gray-300 pointer-events-none">
-              {liveData.length} stations · {heatmapData.length} wards monitored
-            </div>
-          )}
-
-          {/* Last updated */}
-          {lastUpdated && (
-            <div className="hidden sm:block absolute top-3 right-14 z-[800] glass-card px-3 py-1.5 text-xs text-gray-500">
-              Updated {lastUpdated.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
-            </div>
-          )}
-
-
-          {/* AI Strategic Executive Briefing Modal */}
-          <BriefingModal
-            isOpen={briefingOpen}
-            onClose={() => {
-              setBriefingOpen(false);
-              if (typeof window !== "undefined" && window.speechSynthesis) {
-                window.speechSynthesis.cancel();
-                setSpeaking(false);
-              }
-            }}
-            briefingLoading={briefingLoading}
-            briefingText={briefingText}
-            speaking={speaking}
-            onToggleSpeak={handleSpeak}
-          />
-
-          {/* Sensor Diagnostics Modal */}
-          {diagnosticsOpen && (
-            <div className="fixed inset-0 z-[1200] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-              <div className="relative bg-gray-950 border border-white/10 rounded-2xl shadow-2xl p-4 w-full max-w-2xl max-h-[85vh] overflow-y-auto animate-slide-up">
-                <button
-                  onClick={() => setDiagnosticsOpen(false)}
-                  className="absolute top-4 right-4 text-gray-500 hover:text-gray-300 text-sm z-50 cursor-pointer p-1"
-                >
-                  ✕ Close
-                </button>
-                <SensorDiagnostics city={city} />
-              </div>
-            </div>
-          )}
-
-          {/* Multi-Agent Consensus Room Modal */}
-          {selectedWard && (
-            <AgentCommitteeModal
-              isOpen={committeeOpen}
-              onClose={() => setCommitteeOpen(false)}
-              wardId={selectedWard.id}
-              wardName={selectedWard.name}
-              city={city}
-            />
-          )}
-
-          {/* Satellite Calibration Modal */}
-          {calibrationOpen && (
-            <div className="fixed inset-0 z-[1200] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-              <div className="relative bg-gray-950 border border-white/10 rounded-2xl shadow-2xl p-4 w-full max-w-2xl max-h-[85vh] overflow-y-auto animate-slide-up">
-                <button
-                  onClick={() => setCalibrationOpen(false)}
-                  className="absolute top-4 right-4 text-gray-500 hover:text-gray-300 text-sm z-50 cursor-pointer p-1"
-                >
-                  ✕ Close
-                </button>
-                <SatelliteCalibration city={city} />
-              </div>
-            </div>
-          )}
-
-
-          {/* Left Side Info Column (Top-anchored with max-height so it never clips at top or collides with timeline) */}
-          <div className="absolute top-3 left-3 z-[800] max-w-[calc(100vw-24px)] max-h-[calc(100%-8rem)] overflow-y-auto pr-1 flex flex-col items-start gap-3 pointer-events-auto">
-            
-            {/* Floating Weather/Map Layer Control Panel */}
-            <MapLayersPanel
-              minimized={controlsMinimized}
-              onToggleMinimize={() => setControlsMinimized(!controlsMinimized)}
-              showWind={showWind}
-              onToggleWind={setShowWind}
-              windDir={windDir}
-              onChangeWindDir={(val) => {
-                setWindDir(val);
-                setIsWindOverridden(true);
-              }}
-              windSpeed={windSpeed}
-              onChangeWindSpeed={(val) => {
-                setWindSpeed(val);
-                setIsWindOverridden(true);
-              }}
-              isWindOverridden={isWindOverridden}
-              onResetWind={handleResetWind}
-              showCitizenReports={showCitizenReports}
-              onToggleCitizenReports={setShowCitizenReports}
-              showSatellite={showSatellite}
-              onToggleSatellite={setShowSatellite}
-              scanning={scanning}
-              onRunTelemetryScan={() => {
-                setScanning(true);
-                setShowDownlinkHUD(false);
-                setTimeout(() => {
-                  setScanning(false);
-                  setShowDownlinkHUD(true);
-                }, 2500);
-              }}
-              showRoute={showRoute}
-              onToggleRoute={setShowRoute}
-              hasSelectedWard={!!selectedWard}
-              showHotspots={showHotspots}
-              onToggleHotspots={setShowHotspots}
-              onOpenCommuteModal={() => setCommuteModalOpen(true)}
-              hasCommuteRoute={!!activeCommuteRoute}
-              onClearCommuteRoute={() => setActiveCommuteRoute(null)}
-              onToggleCalibration={() => {
-                setCalibrationOpen(!calibrationOpen);
-                setBriefingOpen(false);
-                setDiagnosticsOpen(false);
-              }}
-            />
-
-            <div className="flex flex-col sm:flex-row items-end gap-3">
-              {/* Sentinel-5P Downlink Telemetry HUD */}
-              {showDownlinkHUD && (
-                <div className="glass-card p-3 border border-orange-500/25 shadow-2xl text-[10px] space-y-1.5 animate-slide-up bg-gray-950/95 w-56 flex-none">
-                  <div className="flex items-center justify-between border-b border-white/5 pb-1">
-                    <span className="font-bold text-orange-400 uppercase tracking-wider text-[9px] flex items-center gap-1.5">
-                      <span className="w-1.5 h-1.5 bg-orange-500 rounded-full animate-ping" />
-                      Satellite Downlink Connected
-                    </span>
-                    <button
-                      onClick={() => setShowDownlinkHUD(false)}
-                      className="text-gray-500 hover:text-gray-300 text-xs font-bold"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                  <div className="font-mono text-gray-400 space-y-0.5 text-[9px] leading-tight">
-                    <p><span className="text-gray-500">SOURCE   :</span> {satelliteSource?.source || "Copernicus S5P"}</p>
-                    <p><span className="text-gray-500">SPECTRA  :</span> Tropospheric NO₂ Column</p>
-                    {satelliteSource?.orbit && (
-                      <p><span className="text-gray-500">ORBIT    :</span> #{satelliteSource.orbit}</p>
-                    )}
-                    <p><span className="text-gray-500">GRID RES :</span> 1.0km x 1.0km spatial grid</p>
-                    <p><span className="text-gray-500">STATUS   :</span> <span className="text-amber-400">⚠ Calibrated proxy (Open-Meteo + Copernicus orbit metadata)</span></p>
-                    <p className="text-gray-600 text-[8px] pt-0.5">* Orbit pass & product ID from real Copernicus OData catalog. NO₂ grid values are Open-Meteo air quality proxy with regression calibration.</p>
-                  </div>
-                </div>
-              )}
-
-              {/* CPCB AQI Scale Panel */}
-              <div className="glass-card p-3 w-56 flex-none border border-white/5 shadow-lg bg-gray-950/90 text-[10px] text-gray-300 space-y-2">
-                <p className="font-bold text-[9px] uppercase tracking-wider text-orange-400">CPCB AQI Scale</p>
-                <div className="grid grid-cols-2 gap-x-2.5 gap-y-1.5">
-                  <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#00e400] flex-none" />0–50 Good</span>
-                  <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#92d050] flex-none" />51–100 Satis.</span>
-                  <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#ffff00] flex-none" />101–200 Mod.</span>
-                  <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#ff7e00] flex-none" />201–300 Poor</span>
-                  <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#ff0000] flex-none" />301–400 V.Poor</span>
-                  <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#7e0023] flex-none" />401+ Severe</span>
-                </div>
-              </div>
-            </div>
+        {/* ── Emergency AQI Alert Banner ────────────────────────────────── */}
+        {cityAvgAQI !== null && cityAvgAQI > 300 && (
+          <div className="flex-none bg-red-900/90 border-t border-red-700/60 px-4 py-2 flex items-center gap-3 z-50 animate-slide-up">
+            <span className="w-2.5 h-2.5 bg-red-400 rounded-full animate-ping flex-none" />
+            <span className="text-red-200 text-xs font-bold uppercase tracking-wide flex-none">🚨 EMERGENCY ALERT</span>
+            <span className="text-red-300 text-xs">
+              {city} AQI has reached <span className="font-black text-red-100">{cityAvgAQI}</span> — {cityLevel.label}.
+              Vulnerable populations at severe health risk. Activate emergency protocols immediately.
+            </span>
+            <Link href="/enforcement" className="ml-auto flex-none px-3 py-1 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-lg transition-colors">
+              Deploy Response →
+            </Link>
           </div>
-        </div>
-
-        {/* ── Intelligence Side Panel ────────────────────────────────── */}
-        <div
-          className={`absolute md:relative right-0 top-0 bottom-0 transition-all duration-300 ease-in-out glass-panel overflow-y-auto h-full ${
-            sidebarOpen ? "w-full md:w-80 xl:w-96 opacity-100 z-[990]" : "w-0 opacity-0 pointer-events-none z-[-1]"
-          }`}
-          style={{ borderLeft: sidebarOpen ? "1px solid rgba(255,255,255,0.08)" : "none" }}
-        >
-          {sidebarOpen && (
-            <div className="p-4 animate-slide-up space-y-4">
-              {/* Panel Header */}
-              <div className="flex items-center justify-between">
-                <h2 className="font-bold text-sm text-gray-200">Ward Intelligence</h2>
-                <button
-                  onClick={() => setSidebarOpen(false)}
-                  className="text-gray-500 hover:text-gray-300 p-1 rounded"
-                >
-                  ✕
-                </button>
-              </div>
-
-              {wardLoading ? (
-                <div className="space-y-3 animate-pulse">
-                  <div className="h-8 skeleton rounded-lg w-3/4" />
-                  <div className="h-4 skeleton rounded w-1/2" />
-                  <div className="flex gap-2">
-                    <div className="h-6 skeleton rounded-full w-20" />
-                    <div className="h-6 skeleton rounded-full w-16" />
-                  </div>
-                  <div className="h-24 skeleton rounded-xl" />
-                  <div className="h-32 skeleton rounded-xl" />
-                  <div className="h-20 skeleton rounded-xl" />
-                </div>
-              ) : wardError ? (
-                <div className="rounded-xl border border-red-500/30 bg-red-950/30 p-4 text-xs text-red-200 space-y-2">
-                  <p className="font-semibold">⚠️ {wardError}</p>
-                  <button
-                    onClick={() => setSidebarOpen(false)}
-                    className="px-2.5 py-1 rounded bg-red-500/20 hover:bg-red-500/30 text-red-100 text-[11px] font-medium"
-                  >
-                    Dismiss
-                  </button>
-                </div>
-              ) : selectedWard ? (
-                <>
-                  {/* Ward Header */}
-                  <div className="space-y-2">
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <h3 className="font-bold text-gray-100">{selectedWard.name}</h3>
-                        <p className="text-xs text-gray-500">Ward #{selectedWard.ward_no} · {selectedWard.city}</p>
-                      </div>
-                      <AQIBadge aqi={selectedWard.aqi} size="lg" />
-                    </div>
-
-                    {/* Vulnerability flags */}
-                    <div className="flex flex-wrap gap-1.5">
-                      {selectedWard.hospital_count > 0 && (
-                        <span className="px-2 py-0.5 rounded-full bg-red-900/40 border border-red-800/60 text-red-300 text-[10px]">
-                          🏥 {selectedWard.hospital_count} hospital{selectedWard.hospital_count > 1 ? "s" : ""}
-                        </span>
-                      )}
-                      {selectedWard.school_count > 0 && (
-                        <span className="px-2 py-0.5 rounded-full bg-blue-900/40 border border-blue-800/60 text-blue-300 text-[10px]">
-                          🏫 {selectedWard.school_count} school{selectedWard.school_count > 1 ? "s" : ""}
-                        </span>
-                      )}
-                      {selectedWard.population && (
-                        <span className="px-2 py-0.5 rounded-full bg-gray-800 border border-gray-700 text-gray-400 text-[10px]">
-                          👥 {(selectedWard.population / 1000).toFixed(0)}K residents
-                        </span>
-                      )}
-                    </div>
-
-                    {/* SVI Details */}
-                    {selectedWard.svi_index !== undefined && (
-                      <div className="bg-orange-950/20 border border-orange-900/40 rounded-xl p-3 space-y-2 mt-1">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-semibold text-orange-400">Social Vulnerability Index (SVI):</span>
-                          <span className="font-mono font-black text-orange-300">
-                            {(selectedWard.svi_index * 100).toFixed(1)}%
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-3 gap-2 text-[9px] text-gray-400">
-                          <div className="bg-gray-900/50 p-1.5 rounded text-center border border-white/5">
-                            <span className="block text-[11px] font-bold text-gray-300">{selectedWard.elderly_percentage}%</span>
-                            Elderly (&gt;65)
-                          </div>
-                          <div className="bg-gray-900/50 p-1.5 rounded text-center border border-white/5">
-                            <span className="block text-[11px] font-bold text-gray-300">{selectedWard.child_percentage}%</span>
-                            Children (&lt;5)
-                          </div>
-                          <div className="bg-gray-900/50 p-1.5 rounded text-center border border-white/5">
-                            <span className="block text-[11px] font-bold text-gray-300">{selectedWard.low_income_percentage}%</span>
-                            Low Income
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="border-t border-white/8" />
-
-                  {/* Source Attribution */}
-                  {attribution ? (
-                    <SourceBreakdown
-                      breakdown={attribution.breakdown}
-                      primarySource={attribution.primary_source}
-                      confidence={attribution.confidence}
-                      explanation={attribution.explanation}
-                    />
-                  ) : (
-                    <div className="flex items-center gap-2 text-gray-500 text-sm">
-                      <div className="w-4 h-4 border border-orange-500 border-t-transparent rounded-full animate-spin" />
-                      Computing attribution...
-                    </div>
-                  )}
-
-                  <div className="border-t border-white/8" />
-
-                  {/* 72h Forecast */}
-                  <div>
-                    <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">
-                      72-Hour Forecast
-                    </h4>
-                    {forecast.length > 0 ? (
-                      <>
-                        <ForecastChart forecasts={forecast} currentAQI={selectedWard.aqi ?? undefined} />
-                        <div className="grid grid-cols-3 gap-2 mt-3">
-                          {forecast.filter(f => [24, 48, 72].includes(f.horizon_hours)).map((f) => (
-                            <div key={f.horizon_hours} className="text-center p-2 rounded-lg bg-gray-800/60 border border-gray-700">
-                              <p className="text-[10px] text-gray-500">+{f.horizon_hours}h</p>
-                              <p className="font-bold text-sm" style={{ color: getAQILevel(f.predicted_aqi).color }}>
-                                {Math.round(f.predicted_aqi)}
-                              </p>
-                              <p className="text-[9px] text-gray-500">{f.predicted_category}</p>
-                            </div>
-                          ))}
-                        </div>
-
-                        {/* Forecast Explainability & Reliability */}
-                        <div className="space-y-3.5 mt-4">
-                          {/* SHAP Attribution Card */}
-                          {forecastAttribution && (
-                            <div className="glass-card p-3.5 border border-white/5 space-y-3">
-                              <h5 className="text-[10px] font-bold text-orange-400 uppercase tracking-widest flex items-center gap-1.5">
-                                📊 Forecast Feature Attribution (SHAP)
-                              </h5>
-                              <div className="space-y-2">
-                                {Object.entries(forecastAttribution).map(([feature, percentage]) => (
-                                  <div key={feature} className="space-y-1">
-                                    <div className="flex justify-between text-[11px]">
-                                      <span className="text-slate-300 truncate">{feature}</span>
-                                      <span className="font-mono text-orange-300 font-semibold">{percentage}%</span>
-                                    </div>
-                                    <div className="h-1.5 bg-gray-900 rounded-full overflow-hidden">
-                                      <div
-                                        className="h-full bg-gradient-to-r from-orange-600 to-amber-500 rounded-full"
-                                        style={{ width: `${percentage}%` }}
-                                      />
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-
-                          {/* Reliability / RMSE Card */}
-                          {forecastMetadata && (
-                            <div className="glass-card p-3 border border-white/5 space-y-2.5">
-                              <h5 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                                🧠 Model Architecture & Reliability
-                              </h5>
-                              <div className="grid grid-cols-2 gap-2 text-[10px] text-slate-400">
-                                <div className="bg-gray-950/60 p-2 rounded-lg border border-white/5">
-                                  <span className="text-slate-500 block uppercase text-[8px] tracking-wider mb-0.5">Model Engine</span>
-                                  <span className="text-slate-200 font-semibold">{forecastMetadata.model}</span>
-                                </div>
-                                <div className="bg-gray-950/60 p-2 rounded-lg border border-white/5">
-                                  <span className="text-slate-500 block uppercase text-[8px] tracking-wider mb-0.5">Data Quality</span>
-                                  <span className="text-emerald-400 font-semibold">98.4% Confidence</span>
-                                </div>
-                                <div className="bg-gray-950/60 p-2 rounded-lg border border-white/5">
-                                  <span className="text-slate-500 block uppercase text-[8px] tracking-wider mb-0.5">24h Forecast RMSE</span>
-                                  <span className="text-slate-200 font-mono font-bold">{forecastMetadata.rmse_24h.toFixed(1)} AQI</span>
-                                </div>
-                                <div className="bg-gray-950/60 p-2 rounded-lg border border-white/5">
-                                  <span className="text-slate-500 block uppercase text-[8px] tracking-wider mb-0.5">72h Forecast RMSE</span>
-                                  <span className="text-slate-200 font-mono font-bold">{forecastMetadata.rmse_72h.toFixed(1)} AQI</span>
-                                </div>
-                              </div>
-                              {forecastMetadata.nodes !== undefined && (
-                                <div className="text-[9px] text-slate-500 flex justify-between px-1">
-                                  <span>Graph Nodes: {forecastMetadata.nodes} stations</span>
-                                  <span>Active Edges: {forecastMetadata.edges || 0} wind paths</span>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </>
-                    ) : (
-                      <div className="flex items-center gap-2 text-gray-500 text-sm">
-                        <div className="w-4 h-4 border border-orange-500 border-t-transparent rounded-full animate-spin" />
-                        Generating forecast...
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="border-t border-white/8" />
-
-                  {/* Intervention ROI */}
-                  <div>
-                    <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-3">
-                      Intervention ROI
-                    </h4>
-                    {!hasActiveSimulation ? (
-                      <div className="rounded-xl border border-dashed border-white/10 bg-gray-900/30 p-3 text-[11px] text-gray-500">
-                        Adjust the Digital Twin controls to generate a commissioner-ready impact estimate for this ward.
-                      </div>
-                    ) : costBenefits && interventionSummary ? (
-                      <div className="space-y-3">
-                        <div className="rounded-xl border border-orange-500/20 bg-orange-950/15 p-3">
-                          <p className="text-[10px] uppercase tracking-wider text-orange-400 font-bold mb-1">
-                            Recommended Action
-                          </p>
-                          <p className={`text-sm font-semibold ${interventionSummary.outcomeTone}`}>
-                            {interventionSummary.recommendedAction}
-                          </p>
-                          <p className="mt-2 text-[10px] text-gray-400">
-                            Scenario: {interventionSummary.actions.join(" + ")}
-                          </p>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2">
-                          <div className="rounded-lg border border-white/5 bg-gray-900/60 p-2">
-                            <p className="text-[9px] uppercase tracking-wider text-gray-500">Projected AQI</p>
-                            <p className="text-lg font-black" style={{ color: getAQILevel(interventionSummary.projectedAQI).color }}>
-                              {interventionSummary.projectedAQI !== null ? Math.round(interventionSummary.projectedAQI) : "\u2014"}
-                            </p>
-                          </div>
-                          <div className="rounded-lg border border-white/5 bg-gray-900/60 p-2">
-                            <p className="text-[9px] uppercase tracking-wider text-gray-500">AQI Reduction</p>
-                            <p className={`text-lg font-black ${costBenefits.aqiDrop > 0 ? "text-emerald-400" : "text-gray-400"}`}>
-                              -{costBenefits.aqiDrop.toFixed(1)}
-                            </p>
-                          </div>
-                          <div className="rounded-lg border border-white/5 bg-gray-900/60 p-2">
-                            <p className="text-[9px] uppercase tracking-wider text-gray-500">Health Savings</p>
-                            <p className="text-lg font-black text-emerald-400">{"\u20B9"} {costBenefits.healthSavings}L</p>
-                          </div>
-                          <div className="rounded-lg border border-white/5 bg-gray-900/60 p-2">
-                            <p className="text-[9px] uppercase tracking-wider text-gray-500">ROI Index</p>
-                            <p className={`text-lg font-black ${costBenefits.roiColor}`}>{costBenefits.roi}</p>
-                          </div>
-                        </div>
-
-                        <div className="rounded-lg border border-white/5 bg-gray-900/50 p-3 text-[11px] text-gray-400">
-                          Estimated avoided hospital burden:{" "}
-                          <span className="font-bold text-gray-200">{costBenefits.hospitalAvoided} patients/day</span>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="flex items-center gap-2 text-gray-500 text-sm">
-                        <div className="w-4 h-4 border border-orange-500 border-t-transparent rounded-full animate-spin" />
-                        Evaluating intervention impact...
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="border-t border-white/8" />
-
-                  {/* Actions */}
-                  <div className="space-y-2">
-                    <button
-                      onClick={() => setCommitteeOpen(true)}
-                      className="w-full py-2 bg-orange-600 hover:bg-orange-500 text-white text-xs font-semibold rounded-lg shadow-md hover:shadow-orange-500/20 transition-all border border-orange-400/20 cursor-pointer text-center"
-                    >
-                      ✨ Convene AI Committee
-                    </button>
-                    <div className="flex gap-2">
-                      <Link
-                        href={`/forecast?lat=${selectedWard.lat}&lon=${selectedWard.lon}&city=${city}`}
-                        className="flex-1 text-center py-2 rounded-lg border border-orange-500/50 text-orange-400 text-xs font-medium hover:bg-orange-500/10 transition-colors"
-                      >
-                        Full Forecast →
-                      </Link>
-                      <Link
-                        href="/enforcement"
-                        className="flex-1 text-center py-2 rounded-lg border border-gray-700 text-gray-300 text-xs font-medium hover:bg-gray-800 transition-colors"
-                      >
-                        Enforcement →
-                      </Link>
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <div className="flex items-center gap-2 text-gray-500 text-sm py-4">
-                  <div className="w-4 h-4 border border-orange-500 border-t-transparent rounded-full animate-spin" />
-                  Loading ward intelligence...
-                </div>
-              )}
-            </div>
-          )}
-        </div>
+        )}
+        {/* Clean-Air Commute Navigator Modal */}
+        <CleanAirRouteModal
+          isOpen={commuteModalOpen}
+          onClose={() => setCommuteModalOpen(false)}
+          city={city}
+          onApplyRouteToMap={(waypoints, color) => {
+            setActiveCommuteRoute({ waypoints, color });
+          }}
+        />
       </div>
-
-      {/* ── Bottom Ticker ─────────────────────────────────────────────── */}
-      {tickerItems.length > 0 && (
-        <div className="flex-none h-8 bg-gray-900/90 border-t border-white/8 flex items-center overflow-hidden z-50">
-          <div className="flex-none px-3 text-[10px] font-bold text-orange-500 uppercase tracking-wider border-r border-white/8 mr-3 whitespace-nowrap">
-            LIVE
-          </div>
-          <div className="ticker-container flex-1">
-            <div className="ticker-content text-xs text-gray-500">
-              {tickerItems.join("  ·  ")}  ·  
-              {tickerItems.join("  ·  ")}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── Emergency AQI Alert Banner ────────────────────────────────── */}
-      {cityAvgAQI !== null && cityAvgAQI > 300 && (
-        <div className="flex-none bg-red-900/90 border-t border-red-700/60 px-4 py-2 flex items-center gap-3 z-50 animate-slide-up">
-          <span className="w-2.5 h-2.5 bg-red-400 rounded-full animate-ping flex-none" />
-          <span className="text-red-200 text-xs font-bold uppercase tracking-wide flex-none">🚨 EMERGENCY ALERT</span>
-          <span className="text-red-300 text-xs">
-            {city} AQI has reached <span className="font-black text-red-100">{cityAvgAQI}</span> — {cityLevel.label}. 
-            Vulnerable populations at severe health risk. Activate emergency protocols immediately.
-          </span>
-          <Link href="/enforcement" className="ml-auto flex-none px-3 py-1 bg-red-600 hover:bg-red-500 text-white text-xs font-bold rounded-lg transition-colors">
-            Deploy Response →
-          </Link>
-        </div>
-      )}
-      {/* Clean-Air Commute Navigator Modal */}
-      <CleanAirRouteModal
-        isOpen={commuteModalOpen}
-        onClose={() => setCommuteModalOpen(false)}
-        city={city}
-        onApplyRouteToMap={(waypoints, color) => {
-          setActiveCommuteRoute({ waypoints, color });
-        }}
-      />
-    </div>
     </AppShell>
   );
 }

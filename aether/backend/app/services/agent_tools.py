@@ -684,7 +684,8 @@ The Proprietor / Authorized Signatory
 Establishment ID: {industry_id}
 Ward #{ward.ward_no}, {ward.name}, {ward.city}
 
-**SUBJECT: Show-Cause Notice for Violation of Air Quality Norms**
+**DRAFT — DEMONSTRATION / TEMPLATE DATA (NOT FOR DIRECT LEGAL SERVICE)**
+**SUBJECT: Draft Show-Cause Notice for Violation of Air Quality Norms**
 
 This notice is issued under the powers conferred by **{provision}** following detection of environmental violations as described below.
 
@@ -697,7 +698,7 @@ This notice is issued under the powers conferred by **{provision}** following de
 - Wind direction at time of detection: **{bearing_deg}° ({wind_cardinal})**
 - Wind speed: **{wind_speed:.1f} km/h**
 - Source-to-receptor analysis: Wind trajectory from your facility (Ward {ward.ward_no}) carries emissions toward residential and sensitive receptor areas
-- HYSPLIT backward trajectory confirms source-receptor relationship with **94% confidence**
+- Note: Trajectory alignment is an indicative wind-bearing estimate (no HYSPLIT run performed)
 
 **HEALTH IMPACT:**
 - Population exposed within 5 km radius: ~{(ward.population or 50000):,}

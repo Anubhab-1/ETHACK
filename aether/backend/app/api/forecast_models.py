@@ -46,7 +46,6 @@ def list_models():
                 "filename": p.name,
                 "size_bytes": stat.st_size,
                 "modified_at": datetime.fromtimestamp(stat.st_mtime).isoformat(),
-                "path": str(p.resolve()),
             }
         )
         # Attach metrics payload if available (e.g. kolkata_24h.metrics.json)
@@ -62,6 +61,8 @@ def list_models():
             if metrics_path.exists():
                 with open(metrics_path, "r", encoding="utf-8") as mf:
                     info_metrics = json.load(mf)
+                if isinstance(info_metrics, dict) and info_metrics.get("model_file"):
+                    info_metrics["model_file"] = Path(str(info_metrics["model_file"])).name
                 info["metrics"] = info_metrics
         except Exception:
             pass

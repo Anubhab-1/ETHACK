@@ -1,32 +1,73 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap");
 @import "tailwindcss";
 
-/* ── AETHER Design System v3 ──────────────────────────────────── */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, html:not([data-theme="light"]).dark, html:not([data-theme="light"]).dark *));
 
-:root {
-  /* Fonts */
-  --font-sans: var(--font-inter), "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-display), "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-mono), "JetBrains Mono", ui-monospace, monospace;
+@theme inline {
+  --font-sans: var(--font-inter), var(--font-bengali), var(--font-devanagari), "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-plus-jakarta), var(--font-bengali), var(--font-devanagari), "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, monospace;
+
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-card: var(--surface-card);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-hover: var(--border-hover);
+  --color-accent: var(--aether-accent);
+  --color-accent-solid: var(--accent-solid);
+  --color-on-accent: var(--on-accent);
+  --color-accent-2: var(--aether-accent-2);
+  --color-aqi-good: var(--aqi-good);
+  --color-aqi-satisfactory: var(--aqi-satisfactory);
+  --color-aqi-moderate: var(--aqi-moderate);
+  --color-aqi-poor: var(--aqi-poor);
+  --color-aqi-very-poor: var(--aqi-very-poor);
+  --color-aqi-severe: var(--aqi-severe);
+}
+
+/* ── AETHER Design System v4 ──────────────────────────────────── */
+
+:root,
+[data-theme="dark"] {
+  /* Fonts (non-cyclic references to next/font variables on <html>) */
+  --font-sans: var(--font-inter), var(--font-bengali), var(--font-devanagari), "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-plus-jakarta), var(--font-bengali), var(--font-devanagari), "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, monospace;
 
   /* Spacing */
   --page-header-h: 48px;
 
-  /* Base colors */
-  --aether-bg: #030712;
-  --aether-surface: #080d16;
-  --aether-surface-2: #0f1623;
+  /* Semantic Design Tokens (Dark Default — WCAG AA verified) */
+  --surface: #030712;
+  --surface-2: #080d16;
+  --surface-card: rgba(12, 18, 30, 0.86);
+  --surface-elevated: #0f1623;
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+  --text-muted: #a1b0c4;
+  --border-subtle: rgba(255, 255, 255, 0.09);
+  --border-hover: rgba(255, 255, 255, 0.18);
+
+  /* Legacy aliases mapped to semantic tokens */
+  --aether-bg: var(--surface);
+  --aether-surface: var(--surface-2);
+  --aether-surface-2: var(--surface-elevated);
   --aether-surface-3: #161f30;
-  --aether-border: rgba(255, 255, 255, 0.06);
-  --aether-border-hover: rgba(255, 255, 255, 0.12);
-  --aether-text: #e2e8f0;
-  --aether-muted: #64748b;
-  --aether-muted-2: #94a3b8;
+  --aether-border: var(--border-subtle);
+  --aether-border-hover: var(--border-hover);
+  --aether-text: var(--text-primary);
+  --aether-muted: var(--text-muted);
+  --aether-muted-2: var(--text-secondary);
 
   /* Brand */
   --aether-accent: #f97316;
   --aether-accent-hover: #fb923c;
-  --aether-accent-2: #3b82f6;
+  --accent-solid: #f97316;
+  --on-accent: #090d16;
+  --aether-accent-2: #38bdf8;
   --aether-accent-glow: rgba(249, 115, 22, 0.12);
 
   /* AQI */
@@ -35,7 +76,14 @@
   --aqi-moderate: #eab308;
   --aqi-poor: #f97316;
   --aqi-very-poor: #ef4444;
-  --aqi-severe: #991b1b;
+  --aqi-severe: #dc2626;
+  --aqi-good-text: #4ade80;
+  --aqi-satisfactory-text: #a3e635;
+  --aqi-moderate-text: #facc15;
+  --aqi-poor-text: #fb923c;
+  --aqi-very-poor-text: #f87171;
+  --aqi-severe-text: #fca5a5;
+  --aqi-unknown-text: #94a3b8;
 
   /* Shadows */
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.5);
@@ -65,6 +113,19 @@ body {
 
 body {
   overflow-x: clip;
+  font-family: var(--font-sans);
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body {
+    transition: none;
+  }
+}
+
+:where(a, button, input, select, textarea):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(249, 115, 22, 0.55);
 }
 
 /* ── Typography ─────────────────────────────────────────────────── */
@@ -461,6 +522,31 @@ select.input-field {
   background: #1e293b !important;
 }
 
+.leaflet-tooltip {
+  background: var(--bg-surface-2, #0f172a) !important;
+  color: var(--text-primary, #f8fafc) !important;
+  border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.14)) !important;
+  border-radius: 0.5rem !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35) !important;
+  padding: 0.375rem 0.625rem !important;
+}
+
+.leaflet-tooltip-top::before {
+  border-top-color: var(--bg-surface-2, #0f172a) !important;
+}
+
+.leaflet-tooltip-bottom::before {
+  border-bottom-color: var(--bg-surface-2, #0f172a) !important;
+}
+
+.leaflet-tooltip-left::before {
+  border-left-color: var(--bg-surface-2, #0f172a) !important;
+}
+
+.leaflet-tooltip-right::before {
+  border-right-color: var(--bg-surface-2, #0f172a) !important;
+}
+
 .leaflet-control-zoom a {
   background: #0f1623 !important;
   color: #94a3b8 !important;
@@ -824,103 +910,59 @@ select.input-field {
   filter: invert(100%) hue-rotate(180deg) brightness(90%) contrast(110%) saturate(40%);
 }
 
-/* ── GovTech Light Operational Theme ───────────────────────────── */
+/* ── GovTech Light Operational Theme (Semantic Token Swap) ────── */
 html[data-theme="light"] {
-  --aether-bg: #f8fafc;
-  --aether-surface: #ffffff;
-  --aether-surface-2: #f1f5f9;
+  --surface: #f8fafc;
+  --surface-2: #ffffff;
+  --surface-card: rgba(255, 255, 255, 0.96);
+  --surface-elevated: #f1f5f9;
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #3f4e63;
+  --border-subtle: rgba(15, 23, 42, 0.11);
+  --border-hover: rgba(15, 23, 42, 0.24);
   --aether-surface-3: #e2e8f0;
-  --aether-border: rgba(15, 23, 42, 0.1);
-  --aether-border-hover: rgba(15, 23, 42, 0.2);
-  --aether-text: #0f172a;
-  --aether-muted: #475569;
-  --aether-muted-2: #334155;
+  --aqi-good: #16a34a;
+  --aqi-satisfactory: #65a30d;
+  --aqi-moderate: #ca8a04;
+  --aqi-poor: #ea580c;
+  --aqi-very-poor: #dc2626;
+  --aqi-severe: #991b1b;
+  --aqi-good-text: #166534;
+  --aqi-satisfactory-text: #3f6212;
+  --aqi-moderate-text: #854d0e;
+  --aqi-poor-text: #9a3412;
+  --aqi-very-poor-text: #b91c1c;
+  --aqi-severe-text: #7f1d1d;
+  --aqi-unknown-text: #475569;
   --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
   --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.08);
   --shadow-lg: 0 8px 32px rgba(15, 23, 42, 0.12);
-}
-
-html[data-theme="light"] body {
-  background: #f8fafc;
-  color: #0f172a;
 }
 
 html[data-theme="light"] .dark-mode-map {
   filter: none;
 }
 
-html[data-theme="light"] .bg-gray-950,
-html[data-theme="light"] .bg-gray-950\/95,
-html[data-theme="light"] .bg-slate-950,
-html[data-theme="light"] .app-sidebar {
-  background-color: #ffffff !important;
-  color: #0f172a !important;
-}
-
-html[data-theme="light"] .bg-gray-900,
-html[data-theme="light"] .bg-slate-900,
-html[data-theme="light"] .bg-white\/\[0\.02\],
-html[data-theme="light"] .bg-white\/\[0\.03\],
-html[data-theme="light"] .bg-white\/\[0\.04\] {
-  background-color: #f1f5f9 !important;
-}
-
-html[data-theme="light"] .text-white,
-html[data-theme="light"] .text-gray-100,
-html[data-theme="light"] .text-slate-100,
-html[data-theme="light"] .text-slate-200 {
-  color: #0f172a !important;
-}
-
-html[data-theme="light"] .text-slate-300,
-html[data-theme="light"] .text-slate-400 {
-  color: #475569 !important;
-}
-
-html[data-theme="light"] .border-white\/5,
-html[data-theme="light"] .border-white\/10,
-html[data-theme="light"] .border-white\/15 {
-  border-color: rgba(15, 23, 42, 0.12) !important;
-}
-
 /* ── Modern Minimal 3D Surface & Motion Utilities ──────────────── */
 .surface-card {
-  background: rgba(12, 18, 30, 0.72);
-  backdrop-filter: blur(18px) saturate(150%);
-  -webkit-backdrop-filter: blur(18px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
   box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.35),
-    0 12px 32px -12px rgba(0, 0, 0, 0.55),
-    inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 0.25s ease,
-    box-shadow 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    var(--shadow-sm),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease,
+    box-shadow 0.2s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .surface-card:hover {
   transform: translateY(-2px);
-  border-color: rgba(249, 115, 22, 0.28);
+  border-color: rgba(249, 115, 22, 0.32);
   box-shadow:
-    0 4px 12px rgba(0, 0, 0, 0.4),
-    0 20px 40px -14px rgba(249, 115, 22, 0.14),
-    inset 0 1px 0 rgba(255, 255, 255, 0.1);
-}
-
-html[data-theme="light"] .surface-card {
-  background: rgba(255, 255, 255, 0.92);
-  border-color: rgba(15, 23, 42, 0.09);
-  box-shadow:
-    0 1px 3px rgba(15, 23, 42, 0.05),
-    0 12px 28px -12px rgba(15, 23, 42, 0.1),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
-}
-
-html[data-theme="light"] .surface-card:hover {
-  border-color: rgba(249, 115, 22, 0.35);
-  box-shadow:
-    0 8px 20px -6px rgba(15, 23, 42, 0.12),
-    0 16px 32px -12px rgba(249, 115, 22, 0.15);
+    var(--shadow-md),
+    0 16px 32px -14px rgba(249, 115, 22, 0.14);
 }
 
 @keyframes orbit-slow {
@@ -939,5 +981,28 @@ html[data-theme="light"] .surface-card:hover {
 
 .animate-orbit-reverse {
   animation: orbit-reverse 24s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .animate-orbit-slow,
+  .animate-orbit-reverse,
+  .animate-ping,
+  .animate-pulse,
+  .animate-glow,
+  .animate-scan,
+  .animate-ticker,
+  .pulse-dot,
+  .leaflet-ant-path {
+    animation: none !important;
+  }
 }
 

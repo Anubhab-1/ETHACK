@@ -21,7 +21,9 @@ def run_bootstrap(include_mock_reports: bool | None = None) -> None:
     settings = get_settings()
     is_prod = (settings.app_env or "").lower() == "production"
     if include_mock_reports is None:
-        include_mock_reports = not is_prod
+        include_mock_reports = bool(settings.demo_mode) and not is_prod
+    if is_prod:
+        include_mock_reports = False
 
     if not is_prod:
         create_tables()

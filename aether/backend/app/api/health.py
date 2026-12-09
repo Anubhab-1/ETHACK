@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -29,17 +29,38 @@ def health_check(db: Session = Depends(get_db)):
     )
 
 
+@router.get("/health/startup")
+def startup_check(request: Request):
+    """Kubernetes startup probe: returns 200 once lifespan initialization completed."""
+    from fastapi.responses import JSONResponse
+
+    started = bool(getattr(request.app.state, "started", True))
+    if not started:
+        return JSONResponse(status_code=503, content={"status": "starting"})
+    return {"status": "started", "environment": settings.app_env}
+
+
 @router.get("/health/ready")
-def readiness_check(db: Session = Depends(get_db)):
-    """Production readiness probe checking DB connectivity, scheduler, and LLM config."""
+def readiness_check(request: Request, db: Session = Depends(get_db)):
+    """Production readiness probe checking shutdown state, DB connectivity, Redis, and scheduler."""
     from fastapi.responses import JSONResponse
     from sqlalchemy import text
+
+    if bool(getattr(request.app.state, "shutting_down", False)):
+        return JSONResponse(status_code=503, content={"status": "shutting_down"})
 
     try:
         db.execute(text("SELECT 1"))
         db_ok = True
     except Exception:
         db_ok = False
+
+    try:
+        from app.services.cache_store import _get_redis
+
+        redis_ok = _get_redis() is not None
+    except Exception:
+        redis_ok = False
 
     try:
         from app.scheduler import scheduler
@@ -50,7 +71,9 @@ def readiness_check(db: Session = Depends(get_db)):
 
     payload = {
         "status": "ready" if db_ok else "degraded",
+        "environment": settings.app_env,
         "db_connected": db_ok,
+        "redis_connected": redis_ok,
         "db_dialect": "postgresql" if "postgresql" in settings.database_url else "sqlite",
         "scheduler_running": scheduler_running,
         "llm_configured": bool(settings.openai_api_key),
@@ -62,32 +85,68 @@ def readiness_check(db: Session = Depends(get_db)):
 
 
 @router.get("/health/data-sources")
-def data_source_status():
+def data_source_status(db: Session = Depends(get_db)):
     """
     Returns real-time status of all external data sources.
-    Used by the frontend to show the Data Sources transparency badge.
+    Distinguishes WAQI configuration, fetch success, reading freshness, and fallback usage.
     """
     from datetime import datetime, timezone
 
+    from app.models import Reading, Station
     from app.scripts.refresh_data import LAST_REFRESH_STATUS
 
+    waqi_configured = bool(settings.waqi_token)
     openai_configured = bool(settings.openai_api_key)
+    now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
 
     cities_status = {}
-    for city, status in LAST_REFRESH_STATUS.items():
+    any_fresh = False
+    fallback_used = False
+
+    for city in ("Kolkata", "Delhi", "Mumbai"):
+        refresh_info = LAST_REFRESH_STATUS.get(city, {})
+        station_ids = [s.id for s in db.query(Station.id).filter(Station.city == city, Station.active).all()]
+        latest_reading = None
+        if station_ids:
+            latest_reading = (
+                db.query(Reading.measured_at)
+                .filter(Reading.station_id.in_(station_ids))
+                .order_by(Reading.measured_at.desc())
+                .first()
+            )
+        latest_dt = latest_reading[0] if latest_reading else None
+        if latest_dt and latest_dt.tzinfo:
+            latest_dt = latest_dt.replace(tzinfo=None)
+        stale = True
+        if latest_dt:
+            stale = (now_naive - latest_dt).total_seconds() > 180 * 60
+        if not stale:
+            any_fresh = True
+
+        fetch_ok = refresh_info.get("status") == "ok"
+        if not waqi_configured or not fetch_ok:
+            fallback_used = True
+
         cities_status[city] = {
-            "aqi_source": "WAQI/CPCB Live" if status.get("status") == "ok" or not settings.waqi_token else "Open-Meteo Air Quality (Live)",
-            "readings_inserted": status.get("readings_inserted", 0),
-            "fetched_at": status.get("fetched_at"),
-            "status": status.get("status", "ok"),
+            "aqi_source": "WAQI/CPCB Live" if (waqi_configured and fetch_ok) else ("Open-Meteo Air Quality / Fallback" if latest_dt else "Unavailable"),
+            "source_classification": "real_measurement" if (waqi_configured and fetch_ok) else ("open_meteo_proxy" if latest_dt else "unavailable"),
+            "waqi_fetch_ok": fetch_ok,
+            "has_readings": latest_dt is not None,
+            "stale": stale,
+            "latest_reading_at": latest_dt.isoformat() if latest_dt else None,
+            "readings_inserted": refresh_info.get("readings_inserted", 0),
+            "fetched_at": refresh_info.get("fetched_at"),
+            "status": refresh_info.get("status", "unknown"),
         }
 
     return {
-        "waqi_configured": True,
-        "live_active": True,
+        "waqi_configured": waqi_configured,
+        "live_active": any_fresh,
+        "fallback_used": fallback_used,
+        "demo_mode": settings.demo_mode,
         "openai_configured": openai_configured,
-        "weather_source": "Open-Meteo (real, no key)",
-        "satellite_source": "Open-Meteo Air Quality API (real, no key)",
+        "weather_source": "Open-Meteo (proxy, no key)",
+        "satellite_source": "Open-Meteo Air Quality API (calibrated proxy, no key)",
         "cities": cities_status,
         "checked_at": datetime.now(timezone.utc).isoformat(),
     }
@@ -128,12 +187,25 @@ def get_current_weather(city: str = "Kolkata", db: Session = Depends(get_db)):
         .first()
     )
     if not row:
+        if settings.demo_mode:
+            return {
+                "city": city,
+                "temp_c": 28.0,
+                "humidity_pct": 70.0,
+                "wind_speed": 6.5,
+                "wind_dir": 180.0,
+                "status": "demo",
+                "source_classification": "fallback_value",
+            }
         return {
             "city": city,
-            "temp_c": 28.0,
-            "humidity_pct": 70.0,
-            "wind_speed": 6.5,
-            "wind_dir": 180.0,
+            "temp_c": None,
+            "humidity_pct": None,
+            "wind_speed": None,
+            "wind_dir": None,
+            "pressure": None,
+            "status": "unavailable",
+            "source_classification": "unavailable",
         }
     return {
         "city": city,
@@ -142,6 +214,9 @@ def get_current_weather(city: str = "Kolkata", db: Session = Depends(get_db)):
         "wind_speed": row.wind_speed,
         "wind_dir": row.wind_dir,
         "pressure": row.pressure,
+        "status": "ok",
+        "source_classification": "open_meteo_proxy",
+        "recorded_at": row.recorded_at.isoformat() if row.recorded_at else None,
     }
 
 
@@ -151,7 +226,6 @@ def get_prometheus_metrics(db: Session = Depends(get_db)):
     Exposes application metrics in Prometheus text format.
     Includes database latency, forecast RMSE, agent decision time, and request latency.
     """
-    import random
     import time
 
     from fastapi.responses import Response
@@ -194,10 +268,10 @@ def get_prometheus_metrics(db: Session = Depends(get_db)):
         enforcement_total = enforcement_open = enforcement_resolved = 0
         active_stations = 0
 
-    agent_decision_time = round(random.uniform(1.2, 3.8), 2)
-    forecast_rmse_24h = 11.4
-    forecast_rmse_72h = 17.8
-    pmf_attribution_error = 0.062
+    agent_decision_time = 0.0
+    forecast_rmse_24h = 0.0
+    forecast_rmse_72h = 0.0
+    pmf_attribution_error = 0.0
 
     metrics_data = (
         f"# HELP aether_db_query_latency_seconds Database query response time.\n"

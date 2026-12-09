@@ -18,6 +18,8 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -69,6 +71,8 @@ class Reading(Base):
     o3: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     aqi: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     category: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    source: Mapped[str] = mapped_column(String(40), default="waqi")
+    quality_flag: Mapped[str] = mapped_column(String(20), default="valid")
 
     # Compound index: accelerates "latest reading per station" subqueries
     __table_args__ = (Index("ix_readings_station_time", "station_id", "measured_at"),)
@@ -86,6 +90,7 @@ class Weather(Base):
     wind_dir: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     pressure: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     precipitation: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    is_forecast: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
 
 
 class Ward(Base):
@@ -218,6 +223,9 @@ class CitizenReport(Base):
     )  # "pending", "verified", "dispatched", "resolved"
     upvote_count: Mapped[int] = mapped_column(Integer, default=0)
     photo_url: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    user_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("users.id"), nullable=True, index=True)
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
+    deleted_by: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
     # Optional relationship mapping back to Ward
@@ -288,10 +296,80 @@ class User(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     email: Mapped[str] = mapped_column(String(150), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(120))
-    role: Mapped[str] = mapped_column(String(30), default="citizen")  # "citizen", "field_officer", "commissioner"
+    role: Mapped[str] = mapped_column(String(30), default="citizen")  # citizen, field_officer, technician, ward_official, commissioner, admin
     password_hash: Mapped[str] = mapped_column(String(256))
+    phone_number: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    email_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    phone_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    mfa_secret: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    recovery_codes_hash: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    last_login_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class Organization(Base):
+    __tablename__ = "organizations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(150))
+    slug: Mapped[str] = mapped_column(String(80), unique=True, index=True)
+    org_type: Mapped[str] = mapped_column(String(40), default="municipal")  # municipal, regulator, civic
+    city: Mapped[str] = mapped_column(String(100), default="Kolkata", index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class WardMembership(Base):
+    __tablename__ = "ward_memberships"
+    __table_args__ = (
+        UniqueConstraint("user_id", "ward_id", name="uq_ward_membership_user_ward"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), index=True)
+    organization_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("organizations.id"), nullable=True, index=True)
+    ward_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("wards.id"), nullable=True, index=True)
+    role: Mapped[str] = mapped_column(String(30), default="citizen")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class AuthVerificationToken(Base):
+    __tablename__ = "auth_verification_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), index=True)
+    purpose: Mapped[str] = mapped_column(String(30), index=True)  # email_verify, phone_verify, password_reset
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    target: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+
+
+class UserSession(Base):
+    __tablename__ = "user_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), index=True)
+    refresh_jti: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    ip_address: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[Optional[str]] = mapped_column(String(256), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
+
+
+class ReportUpvote(Base):
+    __tablename__ = "report_upvotes"
+    __table_args__ = (
+        UniqueConstraint("user_id", "report_id", name="uq_report_upvotes_user_report"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("users.id"), index=True)
+    report_id: Mapped[int] = mapped_column(Integer, ForeignKey("citizen_reports.id"), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)
 
 
 class IndustrialFacility(Base):
@@ -346,4 +424,71 @@ class AuditEvent(Base):
     details_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     prev_hash: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     event_hash: Mapped[str] = mapped_column(String(64), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now, index=True)
+
+
+class IngestionJob(Base):
+    """Durable ingestion job queue supporting retries and dead-letter handling."""
+
+    __tablename__ = "ingestion_jobs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    city: Mapped[str] = mapped_column(String(100), index=True)
+    source: Mapped[str] = mapped_column(String(40), index=True)  # waqi, open_meteo_weather, verification
+    status: Mapped[str] = mapped_column(String(30), default="pending", index=True)  # pending, running, completed, retrying, dead_letter
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=3)
+    next_retry_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True, index=True)
+    fetched_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    records_inserted: Mapped[int] = mapped_column(Integer, default=0)
+    last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_now, index=True)
+
+
+class IngestionRawPayload(Base):
+    """Audit store of raw upstream ingestion payloads and processing errors."""
+
+    __tablename__ = "ingestion_raw_payloads"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    job_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("ingestion_jobs.id"), nullable=True, index=True)
+    city: Mapped[str] = mapped_column(String(100), index=True)
+    source: Mapped[str] = mapped_column(String(40), index=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime, default=_now, index=True)
+    payload_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="ok")  # ok, error
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class ModelRegistry(Base):
+    """Authoritative forecast model registry tracking version, window, metrics, and promotion status."""
+
+    __tablename__ = "model_registry"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    city: Mapped[str] = mapped_column(String(100), index=True)
+    scope: Mapped[str] = mapped_column(String(20), default="city", index=True)  # city, station, ward
+    scope_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    horizon_hours: Mapped[int] = mapped_column(Integer, index=True)
+    version: Mapped[str] = mapped_column(String(80), index=True)
+    model_name: Mapped[str] = mapped_column(String(80), default="XGBoost+Weather")
+    train_window_start: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    train_window_end: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    n_train: Mapped[int] = mapped_column(Integer, default=0)
+    n_val: Mapped[int] = mapped_column(Integer, default=0)
+    n_test: Mapped[int] = mapped_column(Integer, default=0)
+    rmse_model: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    rmse_baseline: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    mae: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    r2: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    improvement_pct: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    residual_q10: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    residual_q50: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    residual_q90: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    weather_inputs_json: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    data_completeness: Mapped[float] = mapped_column(Float, default=0.0)
+    promoted: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
+    rejection_reason: Mapped[Optional[str]] = mapped_column(String(200), nullable=True)
+    artifact_filename: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now, index=True)

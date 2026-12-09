@@ -15,13 +15,14 @@ Usage:
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import requests
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import Reading, Station
+from app.utils.aqi_utils import aqi_to_category, compute_indian_aqi
 
 logger = logging.getLogger(__name__)
 
@@ -34,67 +35,6 @@ CITY_BOUNDS: dict[str, tuple[float, float, float, float]] = {
 
 WAQI_BOUNDS_URL = "https://api.waqi.info/map/bounds/"
 WAQI_FEED_URL = "https://api.waqi.info/feed/{station}/"
-
-# Indian AQI breakpoints (CPCB standard)
-AQI_BREAKPOINTS = {
-    "pm25": [
-        (0, 30, 0, 50),
-        (31, 60, 51, 100),
-        (61, 90, 101, 200),
-        (91, 120, 201, 300),
-        (121, 250, 301, 400),
-        (251, 500, 401, 500),
-    ],
-    "pm10": [
-        (0, 50, 0, 50),
-        (51, 100, 51, 100),
-        (101, 250, 101, 200),
-        (251, 350, 201, 300),
-        (351, 430, 301, 400),
-        (431, 600, 401, 500),
-    ],
-}
-AQI_CATEGORIES = [
-    (0, 50, "Good"),
-    (51, 100, "Satisfactory"),
-    (101, 200, "Moderate"),
-    (201, 300, "Poor"),
-    (301, 400, "Very Poor"),
-    (401, 500, "Severe"),
-]
-
-
-def _aqi_to_category(aqi: float) -> str:
-    for lo, hi, cat in AQI_CATEGORIES:
-        if lo <= aqi <= hi:
-            return cat
-    return "Severe"
-
-
-def _compute_sub_index(concentration: float, pollutant: str) -> float | None:
-    for c_lo, c_hi, i_lo, i_hi in AQI_BREAKPOINTS.get(pollutant, []):
-        if c_lo <= concentration <= c_hi:
-            return i_lo + (i_hi - i_lo) * (concentration - c_lo) / (c_hi - c_lo)
-    return 500.0
-
-
-def compute_indian_aqi(
-    pm25: float | None, pm10: float | None
-) -> tuple[float | None, str]:
-    """Compute Indian AQI as max of sub-indices per CPCB standard."""
-    subs = []
-    if pm25 and pm25 > 0:
-        si = _compute_sub_index(pm25, "pm25")
-        if si:
-            subs.append(si)
-    if pm10 and pm10 > 0:
-        si = _compute_sub_index(pm10, "pm10")
-        if si:
-            subs.append(si)
-    if not subs:
-        return None, "Unknown"
-    aqi = round(max(subs), 1)
-    return aqi, _aqi_to_category(aqi)
 
 
 def fetch_waqi_bounds(city: str) -> list[dict] | None:
@@ -161,36 +101,43 @@ def parse_waqi_station(raw: dict) -> dict | None:
             return None
 
         aqi = float(aqi_val)
-        category = _aqi_to_category(aqi)
+        category = aqi_to_category(aqi)
 
-        # Try to extract PM2.5 and PM10 from iaqi (individual AQI components)
+        # Extract pollutant components only when actually reported by WAQI iaqi (never fabricate)
         iaqi = raw.get("iaqi", {})
-        pm25 = float(iaqi["pm25"]["v"]) if "pm25" in iaqi else None
-        pm10 = float(iaqi["pm10"]["v"]) if "pm10" in iaqi else None
-        no2 = float(iaqi["no2"]["v"]) if "no2" in iaqi else None
-        so2 = float(iaqi["so2"]["v"]) if "so2" in iaqi else None
-        co = float(iaqi["co"]["v"]) if "co" in iaqi else None
-        o3 = float(iaqi["o3"]["v"]) if "o3" in iaqi else None
+        pm25 = float(iaqi["pm25"]["v"]) if "pm25" in iaqi and "v" in iaqi["pm25"] else None
+        pm10 = float(iaqi["pm10"]["v"]) if "pm10" in iaqi and "v" in iaqi["pm10"] else None
+        no2 = float(iaqi["no2"]["v"]) if "no2" in iaqi and "v" in iaqi["no2"] else None
+        so2 = float(iaqi["so2"]["v"]) if "so2" in iaqi and "v" in iaqi["so2"] else None
+        co = float(iaqi["co"]["v"]) if "co" in iaqi and "v" in iaqi["co"] else None
+        o3 = float(iaqi["o3"]["v"]) if "o3" in iaqi and "v" in iaqi["o3"] else None
 
-        # Fallback: estimate PM2.5 and PM10 from general AQI if they are missing (e.g. Map Bounds API doesn't return iaqi)
-        import random as _rand
+        # Recompute India CPCB AQI when particulate concentrations are available; otherwise keep WAQI AQI
+        if pm25 is not None or pm10 is not None:
+            cpcb_aqi, cpcb_cat = compute_indian_aqi(pm25=pm25, pm10=pm10, no2=no2, so2=so2, co=co, o3=o3)
+            if cpcb_aqi is not None:
+                aqi = cpcb_aqi
+                category = cpcb_cat
 
-        if pm25 is None and aqi is not None:
-            pm25 = max(5.0, round(aqi * 0.55 + _rand.uniform(-5, 5), 1))
-        if pm10 is None and aqi is not None:
-            pm10 = max(10.0, round(aqi * 0.90 + _rand.uniform(-10, 10), 1))
-
-        # Parse timestamp
-        time_info = raw.get("time", {})
-        stime = time_info.get("stime") or time_info.get("iso")
+        # Parse timestamp from station.time (map/bounds) or top-level time (feed)
+        time_info = raw.get("time") or raw.get("station", {}).get("time") or {}
+        if isinstance(time_info, str):
+            stime = time_info
+        else:
+            stime = time_info.get("stime") or time_info.get("iso") or time_info.get("s")
         measured_at = None
         if stime:
             try:
-                measured_at = datetime.fromisoformat(stime.replace("Z", "+00:00"))
+                parsed_dt = datetime.fromisoformat(str(stime).replace("Z", "+00:00"))
+                if parsed_dt.tzinfo is None:
+                    # WAQI map/bounds stime omits offset and reports local station time (IST = UTC+05:30)
+                    parsed_dt = parsed_dt.replace(tzinfo=timezone(timedelta(hours=5, minutes=30)))
+                parsed_dt = parsed_dt.astimezone(timezone.utc).replace(tzinfo=None)
+                measured_at = parsed_dt
             except Exception:
-                measured_at = datetime.now(timezone.utc)
-        else:
-            measured_at = datetime.now(timezone.utc)
+                measured_at = None
+        if measured_at is None:
+            measured_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
         return {
             "uid": uid,
@@ -236,6 +183,20 @@ def upsert_waqi_readings(city: str, stations_raw: list[dict], db: Session) -> in
         if best_station is None:
             continue
 
+        # Skip duplicate (station_id, measured_at) readings
+        exists = (
+            db.query(Reading.id)
+            .filter(
+                Reading.station_id == best_station.id,
+                Reading.measured_at == parsed["measured_at"],
+            )
+            .first()
+        )
+        if exists:
+            continue
+
+        age_mins = (datetime.now(timezone.utc).replace(tzinfo=None) - parsed["measured_at"]).total_seconds() / 60.0
+        q_flag = "stale" if age_mins > 180 else ("delayed" if age_mins > 60 else "valid")
         reading = Reading(
             station_id=best_station.id,
             measured_at=parsed["measured_at"],
@@ -247,6 +208,8 @@ def upsert_waqi_readings(city: str, stations_raw: list[dict], db: Session) -> in
             o3=parsed["o3"],
             aqi=parsed["aqi"],
             category=parsed["category"],
+            source="waqi",
+            quality_flag=q_flag,
         )
         db.add(reading)
         inserted += 1

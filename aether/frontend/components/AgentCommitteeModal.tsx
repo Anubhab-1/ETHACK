@@ -10,8 +10,9 @@
  */
 
 import { useState, useEffect, useRef, useMemo } from "react";
-import { api } from "@/lib/api";
+import { api, isDemoEnvironment } from "@/lib/api";
 import { InteractiveKnowledgeGraph } from "./InteractiveKnowledgeGraph";
+import { CheckCircle2, AlertTriangle, XCircle } from "lucide-react";
 
 interface AgentCommitteeModalProps {
   isOpen: boolean;
@@ -20,6 +21,8 @@ interface AgentCommitteeModalProps {
   wardName: string;
   city: string;
   onDecreeApproved?: (actionId: number) => void;
+  initialObjective?: string;
+  initialTargetType?: string;
 }
 
 interface ToolCall {
@@ -79,11 +82,11 @@ const CITY_AUTHORITIES: Record<string, string> = {
   Mumbai: "Brihanmumbai Municipal Corporation (BMC)",
 };
 
-const CONSTITUTIONAL_ICONS: Record<string, string> = {
-  PASS: "✅",
-  WARN: "⚠️",
-  FAIL: "❌",
-};
+function ConstitutionalIcon({ status }: { status: string }) {
+  if (status === "PASS") return <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0" />;
+  if (status === "WARN") return <AlertTriangle className="w-5 h-5 text-yellow-400 flex-shrink-0" />;
+  return <XCircle className="w-5 h-5 text-red-400 flex-shrink-0" />;
+}
 
 const CONSTITUTIONAL_COLORS: Record<string, string> = {
   PASS: "text-emerald-400 border-emerald-500/30 bg-emerald-500/10",
@@ -98,12 +101,15 @@ export function AgentCommitteeModal({
   wardName,
   city,
   onDecreeApproved,
+  initialObjective,
+  initialTargetType,
 }: AgentCommitteeModalProps) {
   const [hasStarted, setHasStarted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [deploying, setDeploying] = useState(false);
   const [deployedActionId, setDeployedActionId] = useState<number | null>(null);
   const [deployError, setDeployError] = useState<string | null>(null);
+  const [simError, setSimError] = useState<string | null>(null);
   const [customObjective, setCustomObjective] = useState("");
   const [response, setResponse] = useState<SimulationResponse | null>(null);
   const [visibleTurns, setVisibleTurns] = useState<(AgentTurn | DialogueTurn)[]>([]);
@@ -141,12 +147,14 @@ export function AgentCommitteeModal({
 
     setSignature("");
     setApprovedAction(null);
-    setSignOffTargetType("Industrial Restriction");
-  }, [isOpen, wardId]);
+    setCustomObjective(initialObjective || "");
+    setSignOffTargetType(initialTargetType || "Industrial Restriction");
+  }, [isOpen, wardId, initialObjective, initialTargetType]);
 
   const handleApprove = async () => {
     if (!signature.trim() || !response) return;
     setApproving(true);
+    setDeployError(null);
     try {
       const res = await api.approveDecree({
         ward_id: wardId,
@@ -156,23 +164,10 @@ export function AgentCommitteeModal({
         priority_score: response.current_aqi ? Math.min(100, Math.max(30, response.current_aqi / 4)) : 75.0
       });
       setApprovedAction(res);
-    } catch (e) {
-      console.warn("Backend API error or Vercel static mode, generating local signed-off decree:", e);
-      const fallbackAction = {
-        id: Math.floor(1000 + Math.random() * 9000),
-        ward_id: wardId,
-        city: city,
-        ward_name: wardName,
-        ward_lat: 22.57,
-        ward_lon: 88.36,
-        action_text: `Signed-off Decree: ${(response.decree || "").split('\n')[0] || (response.decree || "").slice(0, 100)}`,
-        target_type: signOffTargetType,
-        priority_score: response.current_aqi ? Math.min(100, Math.max(30, response.current_aqi / 4)) : 75.0,
-        status: "open",
-        detected_at: new Date().toISOString(),
-        created_at: new Date().toISOString()
-      };
-      setApprovedAction(fallbackAction);
+    } catch (err: unknown) {
+      setDeployError(
+        err instanceof Error ? err.message : "Commissioner role required to deploy decree."
+      );
     } finally {
       setApproving(false);
     }
@@ -181,6 +176,7 @@ export function AgentCommitteeModal({
   const handleStartSimulation = async () => {
     setHasStarted(true);
     setLoading(true);
+    setSimError(null);
     setVisibleTurns([]);
     setResponse(null);
     setTypingIndex(-1);
@@ -190,27 +186,22 @@ export function AgentCommitteeModal({
       setResponse(res);
       setTypingIndex(0);
     } catch (e) {
-      console.warn("Backend error or Vercel static mode, using fallback committee simulation:", e);
-      const fallbackRes = {
-        ward_id: wardId,
-        ward_name: wardName,
-        city: city,
-        current_aqi: 245,
-        decree: `MUNICIPAL ENFORCEMENT DECREE — WARD #${wardId} (${wardName})
-Pursuant to Section 31A of the Air (Prevention and Control of Pollution) Act, 1981:
-1. Immediate 50% restriction on heavy freight & diesel vehicle movements during peak hours (07:00–11:00, 17:00–21:00).
-2. Mandatory mechanical mist-sprinkling and water sweeping across high-density corridors.
-3. Temporary suspension of active hot-mix and earthmoving operations until AQI drops below 150.`,
-        dialogue: [
-          { agent: "Environmental Scientist", avatar: "🔬", message: `Ground monitors in ${wardName} show elevated PM2.5 (182 µg/m³) driven by localized combustion. Meteorological inversion prevents vertical dispersal.` },
-          { agent: "Public Health Specialist", avatar: "🏥", message: `Hospital admission risk in ${wardName} is elevated by 28%, specifically affecting vulnerable respiratory patients near local school zones.` },
-          { agent: "Urban Planner", avatar: "🏙️", message: `Spatial downwind vector indicates plume propagation toward adjacent commercial hubs. Target emergency traffic restrictions immediately.` },
-          { agent: "Traffic Commissioner", avatar: "🚦", message: `Deploying traffic redirection along primary corridors. Diverting heavy trucks away from internal residential sectors.` },
-          { agent: "Constitutional Moderator", avatar: "⚖️", message: `Consensus achieved under Air Act 1981 guidelines. Issuing binding statutory enforcement decree.` }
-        ]
-      };
-      setResponse(fallbackRes as any);
-      setTypingIndex(0);
+      if (isDemoEnvironment()) {
+        const fallbackRes = {
+          ward_id: wardId,
+          ward_name: wardName,
+          city: city,
+          current_aqi: 245,
+          decree: `DEMO ENFORCEMENT DECREE — WARD #${wardId} (${wardName})\nIllustrative demo output only.`,
+          dialogue: [
+            { agent: "Constitutional Moderator", avatar: "⚖️", message: `Demo mode active — live backend simulation unavailable.` },
+          ],
+        };
+        setResponse(fallbackRes as any);
+        setTypingIndex(0);
+      } else {
+        setSimError(e instanceof Error ? e.message : "Unable to convene AI committee — backend unavailable.");
+      }
     } finally {
       setLoading(false);
     }
@@ -263,19 +254,30 @@ Pursuant to Section 31A of the Air (Prevention and Control of Pollution) Act, 19
 
 
 
+  const escapeHtml = (unsafe: string) =>
+    unsafe
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+
   const handlePrint = () => {
     const printWindow = window.open("", "_blank");
     if (!printWindow || !response) return;
-    const documentId = `DIR-AETHER-2026-${Math.floor(Math.random() * 90000) + 10000}`;
-    const authority = CITY_AUTHORITIES[city] || CITY_AUTHORITIES.Kolkata;
+    const documentId = deployedActionId ? `DIR-AETHER-${deployedActionId}` : `DRAFT-WARD-${wardId}`;
+    const authority = escapeHtml(CITY_AUTHORITIES[city] || `${city} Municipal Pollution Control Authority`);
+    const safeWard = escapeHtml(wardName || "");
+    const safeCity = escapeHtml(city || "");
+    const safeObjective = escapeHtml(customObjective || "");
 
-    const cleanDecree = (response.decree || "")
+    const cleanDecree = escapeHtml(response.decree || "")
       .replace(/\n/g, "<br>")
       .replace(/### (.*)/g, "<h3 style='font-size:14px; margin-top:15px; border-bottom:1px solid #333; padding-bottom:3px;'>$1</h3>")
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
 
     printWindow.document.write(`
-      <html><head><title>Enforcement Order — ${wardName}</title>
+      <html><head><title>Enforcement Order — ${safeWard}</title>
       <style>
         body { font-family: "Courier New", monospace; padding: 30px; color: #111; background: #fff; }
         .border-box { border: 4px double #333; padding: 25px; }
@@ -296,9 +298,9 @@ Pursuant to Section 31A of the Air (Prevention and Control of Pollution) Act, 19
           </div>
           <table>
             <tr><td class="label">Directive ID</td><td><strong>${documentId}</strong></td><td class="label">Date/Time</td><td>${new Date().toLocaleString("en-IN")}</td></tr>
-            <tr><td class="label">Target Ward</td><td><strong>${wardName}</strong></td><td class="label">City</td><td>${city}</td></tr>
+            <tr><td class="label">Target Ward</td><td><strong>${safeWard}</strong></td><td class="label">City</td><td>${safeCity}</td></tr>
             <tr><td class="label">Current AQI</td><td><strong>${Math.round(response.current_aqi)}</strong></td><td class="label">Agents Deliberated</td><td>${(response.agent_turns?.length || response.dialogue?.length || 0)} specialist agents</td></tr>
-            ${customObjective ? `<tr><td class="label">Special Directive</td><td colspan="3"><strong>${customObjective}</strong></td></tr>` : ""}
+            ${safeObjective ? `<tr><td class="label">Special Directive</td><td colspan="3"><strong>${safeObjective}</strong></td></tr>` : ""}
           </table>
           ${response.causal_evidence && response.causal_evidence.is_significant ? `
           <div class="causal">
@@ -354,6 +356,12 @@ Pursuant to Section 31A of the Air (Prevention and Control of Pollution) Act, 19
           )}
         </div>
 
+        {simError && (
+          <div role="alert" className="mx-6 mt-3 p-3 rounded-lg border border-rose-500/40 bg-rose-500/10 text-xs text-rose-300">
+            {simError}
+          </div>
+        )}
+
         {/* Tab bar */}
         <div className="flex border-b border-slate-800 bg-slate-900/30 text-xs">
           {[
@@ -398,7 +406,7 @@ Pursuant to Section 31A of the Air (Prevention and Control of Pollution) Act, 19
               </div>
 
               {/* Agent roster preview */}
-              <div className="grid grid-cols-5 gap-2 w-full max-w-lg">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 w-full max-w-lg">
                 {[
                   { avatar: "🌬️", name: "Meteorological" },
                   { avatar: "🚗", name: "Traffic" },
@@ -572,7 +580,7 @@ Pursuant to Section 31A of the Air (Prevention and Control of Pollution) Act, 19
                   key={i}
                   className={`flex gap-3 p-4 rounded-xl border ${CONSTITUTIONAL_COLORS[check.status]}`}
                 >
-                  <span className="text-xl flex-shrink-0">{CONSTITUTIONAL_ICONS[check.status]}</span>
+                  <ConstitutionalIcon status={check.status} />
                   <div>
                     <div className="font-semibold text-sm mb-0.5">{check.principle}</div>
                     <div className="text-xs opacity-80">{check.note}</div>

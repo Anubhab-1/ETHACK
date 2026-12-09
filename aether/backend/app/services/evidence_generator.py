@@ -214,6 +214,7 @@ def generate_evidence_package(
     # 6. Draft Show-Cause Notice
     ward_name = nearest_ward.name if nearest_ward else "General Ward"
     notice_text = (
+        f"DRAFT — DEMONSTRATION / TEMPLATE DATA (NOT FOR DIRECT LEGAL SERVICE)\n"
         f"SHOW-CAUSE NOTICE\n"
         f"Reference No: WBSPCB/SCN/{now.strftime('%Y%m')}/{industry['id']}\n"
         f"Date: {now.strftime('%d-%b-%Y')}\n\n"

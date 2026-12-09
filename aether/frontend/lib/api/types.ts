@@ -1,3 +1,5 @@
+export type ProvenanceType = "measured" | "interpolated" | "modelled" | "stale" | "unavailable";
+
 export interface LiveAQIPoint {
   station_id: number;
   station_code: string;
@@ -10,9 +12,13 @@ export interface LiveAQIPoint {
   pm25: number | null;
   pm10: number | null;
   measured_at: string | null;
-  source_type?: "measured" | "interpolated" | "modelled" | "unavailable";
+  source?: string;
+  source_type?: ProvenanceType;
+  quality?: string;
   freshness_minutes?: number | null;
+  delayed?: boolean;
   stale?: boolean;
+  refresh_status?: string;
 }
 
 export interface HeatmapPoint {
@@ -21,8 +27,13 @@ export interface HeatmapPoint {
   ward_name: string;
   lat: number;
   lon: number;
-  aqi: number;
+  aqi: number | null;
   category: string;
+  measured_at?: string | null;
+  source?: string;
+  source_type?: ProvenanceType;
+  quality?: string;
+  refresh_status?: string;
 }
 
 export interface WardDetail {
@@ -56,7 +67,20 @@ export interface ForecastPoint {
   temp_c?: number | null;
   wind_speed?: number | null;
   method?: string;
+  model_version?: string;
+  updated_at?: string;
+  indicative?: boolean;
   data_completeness?: number;
+}
+
+export interface ForecastValidationMetric {
+  horizon: string;
+  xgboost_rmse?: number | null;
+  persistence_rmse?: number | null;
+  mae?: number | null;
+  r2?: number | null;
+  improvement_pct?: number | null;
+  n_test?: number | null;
 }
 
 export interface ForecastResponse {
@@ -67,9 +91,16 @@ export interface ForecastResponse {
   lon: number;
   current_aqi: number;
   data_completeness?: number;
+  model_version?: string;
+  updated_at?: string;
+  indicative?: boolean;
+  validation_metrics?: ForecastValidationMetric[];
   provenance?: {
     source_type: "measured" | "interpolated" | "modelled" | "unavailable";
     source_label: string;
+    model_version?: string;
+    updated_at?: string;
+    indicative?: boolean;
     data_completeness: number;
     low_confidence: boolean;
   };
@@ -115,6 +146,11 @@ export interface EnforcementAction {
   evidence_notes?: string;
   evidence_photo_url?: string;
   evidence_severity?: string;
+  before_aqi?: number | null;
+  after_aqi?: number | null;
+  aqi_delta?: number | null;
+  age_hours?: number;
+  sla_breached?: boolean;
 }
 
 export interface EnforcementStats {
@@ -153,6 +189,8 @@ export interface CitizenReport {
   status: string;
   upvote_count: number;
   photo_url?: string;
+  user_id?: number | null;
+  user_has_upvoted?: boolean;
   created_at: string;
   ward_name?: string;
 }
@@ -248,8 +286,43 @@ export interface NotificationAuditItem {
 }
 
 export interface AuthUser {
+  id?: number;
   email: string;
   role: string;
   name: string;
+  email_verified?: boolean;
+  phone_number?: string | null;
+  phone_verified?: boolean;
+  mfa_enabled?: boolean;
+}
+
+export interface UserSessionItem {
+  id: number;
+  ip_address: string | null;
+  user_agent: string | null;
+  created_at: string | null;
+  last_seen_at: string | null;
+}
+
+export interface ModelRegistryEntry {
+  id: number;
+  city: string;
+  scope: string;
+  scope_id: number | null;
+  horizon_hours: number;
+  version: string;
+  model_name: string;
+  n_train: number;
+  n_val: number;
+  n_test: number;
+  rmse_model: number | null;
+  rmse_baseline: number | null;
+  mae: number | null;
+  r2: number | null;
+  improvement_pct: number | null;
+  data_completeness: number;
+  promoted: boolean;
+  rejection_reason: string | null;
+  created_at: string | null;
 }
 

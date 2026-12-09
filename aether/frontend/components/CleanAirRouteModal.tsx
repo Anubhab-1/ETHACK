@@ -162,10 +162,12 @@ export function CleanAirRouteModal({
     clean: CleanRouteLeg;
   } | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
+  const [routeError, setRouteError] = useState<string | null>(null);
 
   useEffect(() => {
     setSelectedPreset((PRESETS[city] || PRESETS.Kolkata)[0]);
     setLiveRouteData(null);
+    setRouteError(null);
   }, [city]);
 
   useEffect(() => {
@@ -177,17 +179,23 @@ export function CleanAirRouteModal({
     let active = true;
     setRouteLoading(true);
     setLiveRouteData(null);
+    setRouteError(null);
     api.getCleanRoute(city, oLat, oLon, dLat, dLon)
       .then((res) => {
-        if (active && res.source === "osrm_live" && res.fastest_route && res.clean_route) {
+        if (!active) return;
+        if (res.source === "osrm_live" && res.fastest_route && res.clean_route) {
           setLiveRouteData({
             source: res.source,
             fastest: res.fastest_route,
             clean: res.clean_route,
           });
+        } else {
+          setRouteError("Live OSRM routing unavailable — showing baseline corridor preset.");
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        if (active) setRouteError("Live OSRM routing failed — showing baseline corridor preset.");
+      })
       .finally(() => {
         if (active) setRouteLoading(false);
       });
@@ -280,6 +288,11 @@ export function CleanAirRouteModal({
           </div>
 
           {/* Comparison Cards */}
+          {routeError && (
+            <div role="status" className="p-2.5 rounded-lg border border-amber-500/35 bg-amber-500/10 text-xs text-amber-300">
+              {routeError}
+            </div>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {/* Clean Air Route */}
             <div

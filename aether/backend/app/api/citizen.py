@@ -11,6 +11,7 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from app.api.auth import get_current_user, require_role
 from app.database import get_db
 from app.models import CitizenAlertSubscription, Ward
 from app.schemas import CitizenSubscriptionIn, CitizenSubscriptionOut
@@ -20,7 +21,11 @@ router = APIRouter()
 
 
 @router.post("/citizen/subscribe", response_model=CitizenSubscriptionOut)
-def subscribe_citizen(payload: CitizenSubscriptionIn, db: Session = Depends(get_db)):
+def subscribe_citizen(
+    payload: CitizenSubscriptionIn,
+    db: Session = Depends(get_db),
+    _user: dict = Depends(get_current_user),
+):
     """Create a new citizen alert subscription for a ward."""
     # Verify ward exists
     ward = db.query(Ward).filter(Ward.id == payload.ward_id).first()
@@ -75,7 +80,11 @@ def subscribe_citizen(payload: CitizenSubscriptionIn, db: Session = Depends(get_
 
 
 @router.get("/citizen/subscriptions", response_model=List[CitizenSubscriptionOut])
-def get_subscriptions(city: str = Query("Kolkata"), db: Session = Depends(get_db)):
+def get_subscriptions(
+    city: str = Query("Kolkata"),
+    db: Session = Depends(get_db),
+    _user: dict = Depends(require_role("commissioner", "field_officer")),
+):
     """Retrieve all alert subscriptions in a city."""
     return (
         db.query(CitizenAlertSubscription)

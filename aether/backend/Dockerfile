@@ -1,25 +1,29 @@
 FROM python:3.10-slim
 
-# Prevent Python from writing pyc files and buffering stdout/stderr
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 
 WORKDIR /backend
 
-# Install system dependencies (including compiler tools and libgomp for XGBoost)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy and install python dependencies
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy backend codebase
 COPY . .
+
+RUN useradd --create-home --shell /bin/bash aether \
+    && mkdir -p /backend/uploads/reports \
+    && chown -R aether:aether /backend
+
+USER aether
 
 EXPOSE 8000
 
-# Use shell form so Railway's $PORT env variable is expanded at runtime
-CMD uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}
+HEALTHCHECK --interval=15s --timeout=5s --start-period=25s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')" || exit 1
+
+CMD uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --timeout-graceful-shutdown 30

@@ -9,7 +9,7 @@ import { useEffect, useState, useCallback, useMemo } from "react";
 import { MapContainer, TileLayer, CircleMarker, Polygon, Popup, Tooltip, useMap, Polyline } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
 import { api, FirmsHotspot, LiveAQIPoint, HeatmapPoint, WardDetail } from "@/lib/api";
-import { getAQIColor } from "@/lib/aqi-colors";
+import { getAQIColor, getAQITextColor } from "@/lib/aqi-colors";
 import { buildWardPolygons } from "@/lib/wardPolygons";
 import { WindOverlay } from "./WindOverlay";
 import { PlumeOverlay } from "./PlumeOverlay";
@@ -34,6 +34,7 @@ interface AetherMapProps {
   showCitizenReports?: boolean;
   commuteRoute?: { waypoints: Array<[number, number]>; color: string } | null;
   showHotspots?: boolean;
+  flyToTarget?: { lat: number; lon: number; zoom?: number; key: number } | null;
 }
 
 
@@ -52,6 +53,31 @@ function FlyToCity({ city }: { city: string }) {
     const center = CITY_CENTERS[city] || CITY_CENTERS.Kolkata;
     map.flyTo(center, 12, { duration: 1.5 });
   }, [city, map]);
+  return null;
+}
+
+function FlyToTarget({
+  target,
+}: {
+  target?: { lat: number; lon: number; zoom?: number; key: number } | null;
+}) {
+  const map = useMap();
+  const targetLat = target?.lat;
+  const targetLon = target?.lon;
+  const targetZoom = target?.zoom;
+  const targetKey = target?.key;
+  useEffect(() => {
+    if (
+      targetKey === undefined ||
+      targetLat === undefined ||
+      targetLon === undefined ||
+      !Number.isFinite(targetLat) ||
+      !Number.isFinite(targetLon)
+    ) {
+      return;
+    }
+    map.flyTo([targetLat, targetLon], targetZoom ?? 14, { duration: 1.25 });
+  }, [targetKey, targetLat, targetLon, targetZoom, map]);
   return null;
 }
 
@@ -96,6 +122,7 @@ export function AetherMap({
   showCitizenReports = false,
   commuteRoute = null,
   showHotspots = false,
+  flyToTarget = null,
 }: AetherMapProps) {
   const center = CITY_CENTERS[city] || CITY_CENTERS.Kolkata;
   const [hotspots, setHotspots] = useState<FirmsHotspot[]>([]);
@@ -134,6 +161,7 @@ export function AetherMap({
       <MapContainer
         center={center}
         zoom={12}
+        preferCanvas={true}
         style={{ height: "100%", width: "100%", background: "#0d1117" }}
         className="rounded-none"
         zoomControl={false}
@@ -147,6 +175,7 @@ export function AetherMap({
         />
 
         <FlyToCity city={city} />
+        <FlyToTarget target={flyToTarget} />
         <ResizeMap />
 
         {/* Ward Choropleth Polygons */}
@@ -167,11 +196,12 @@ export function AetherMap({
                 click: () => onWardClick?.(ward.ward_id),
               }}
             >
-              <Tooltip direction="top" sticky opacity={0.95}>
-                <div className="text-xs font-medium">
-                  <span className="font-bold">{ward.ward_name}</span> (Ward #{ward.ward_no}) ·{" "}
-                  <span style={{ color: getAQIColor(ward.aqi) }} className="font-mono font-bold">
-                    AQI {Math.round(ward.aqi)}
+              <Tooltip direction="top" sticky opacity={1}>
+                <div className="text-xs font-medium text-text-primary">
+                  <span className="font-bold text-text-primary">{ward.ward_name}</span>{" "}
+                  <span className="text-text-secondary">(Ward #{ward.ward_no})</span> -{" "}
+                  <span style={{ color: getAQITextColor(ward.aqi ?? 0) }} className="font-mono font-bold">
+                    {ward.aqi !== null ? `AQI ${Math.round(ward.aqi)}` : "Unavailable"}
                   </span>
                 </div>
               </Tooltip>
@@ -195,7 +225,7 @@ export function AetherMap({
               }}
             >
               <Popup className="aether-popup">
-                <div className="text-gray-100 bg-gray-900 p-3 rounded-lg min-w-[220px]">
+                <div className="text-text-primary bg-surface-2 border border-border-subtle p-3 rounded-lg min-w-[220px]">
                   <div className="flex items-center gap-2 mb-2">
                     <div
                       className="w-3 h-3 rounded-full"
@@ -205,42 +235,40 @@ export function AetherMap({
                   </div>
 
                   <div className="grid grid-cols-2 gap-1 text-xs">
-                    <div className="text-gray-400">AQI</div>
+                    <div className="text-text-muted">AQI</div>
                     <div
                       className="font-bold text-right"
-                      style={{ color: getAQIColor(station.aqi) }}
+                      style={{ color: getAQITextColor(station.aqi) }}
                     >
                       {station.aqi !== null && station.aqi !== undefined ? Math.round(station.aqi) : "—"} · {station.category || "Unknown"}
                     </div>
 
                     {station.pm25 != null && (
                       <>
-                        <div className="text-gray-400">PM2.5</div>
-                        <div className="text-right text-gray-300">{station.pm25.toFixed(1)} µg/m³</div>
+                        <div className="text-text-muted">PM2.5</div>
+                        <div className="text-right text-text-secondary">{station.pm25.toFixed(1)} µg/m³</div>
                       </>
                     )}
                     {station.pm10 != null && (
                       <>
-                        <div className="text-gray-400">PM10</div>
-                        <div className="text-right text-gray-300">{station.pm10.toFixed(1)} µg/m³</div>
+                        <div className="text-text-muted">PM10</div>
+                        <div className="text-right text-text-secondary">{station.pm10.toFixed(1)} µg/m³</div>
                       </>
                     )}
                     {station.measured_at && (
                       <>
-                        <div className="text-gray-400">Updated</div>
-                        <div className="text-right text-gray-500 text-[10px]">
-                          {(() => {
-                            const elapsed = Date.now() - new Date(station.measured_at).getTime();
-                            const mins = Math.floor(elapsed / 60000);
-                            if (mins < 1) return "just now";
-                            if (mins < 60) return `${mins}m ago`;
-                            const hours = Math.floor(mins / 60);
-                            if (hours < 24) return `${hours}h ago`;
-                            return new Date(station.measured_at).toLocaleDateString("en-IN", {
-                              month: "short",
-                              day: "numeric",
-                            });
-                          })()}
+                        <div className="text-text-muted">Updated</div>
+                        <div
+                          className="text-right text-text-muted text-[10px]"
+                          title={new Date(station.measured_at).toISOString()}
+                        >
+                          {new Date(station.measured_at).toLocaleString("en-IN", {
+                            month: "short",
+                            day: "numeric",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                            hour12: false,
+                          })}
                         </div>
                       </>
                     )}
@@ -257,7 +285,7 @@ export function AetherMap({
         {/* Gaussian Plume Dispersion Overlay */}
         {showWind && selectedWardId && (() => {
           const sw = heatmapData.find((w) => w.ward_id === selectedWardId);
-          return sw ? (
+          return sw && sw.aqi !== null ? (
             <PlumeOverlay lat={sw.lat} lon={sw.lon} windSpeed={windSpeed} windDir={windDir} aqi={sw.aqi} />
           ) : null;
         })()}
@@ -296,9 +324,9 @@ export function AetherMap({
               }}
             >
               <Popup className="aether-popup">
-                <div className="text-gray-100 bg-gray-950 p-2.5 rounded-lg text-xs space-y-1">
-                  <div className="font-bold border-b border-white/10 pb-1 text-orange-400">
-                    🛰️ Sentinel-5P TROPOMI NO₂
+                <div className="text-text-primary bg-surface-2 border border-border-subtle p-2.5 rounded-lg text-xs space-y-1">
+                  <div className="font-bold border-b border-border-subtle pb-1 text-orange-500">
+                    Sentinel-5P TROPOMI NO₂
                   </div>
                   <div>
                     <strong>Tropospheric Column:</strong> {gridPoint.value} × 10⁻⁴ mol/m²

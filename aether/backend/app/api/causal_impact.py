@@ -10,6 +10,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.database import get_db
 from app.services.causal_impact import (
     compute_causal_impact,
@@ -18,6 +19,7 @@ from app.services.causal_impact import (
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/causal-impact", tags=["causal-impact"])
+settings = get_settings()
 
 
 @router.get("/analyze/{ward_id}")
@@ -52,15 +54,20 @@ async def analyze_causal_impact(
             post_days=14,
         )
         return result
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Causal impact analysis failed: {e}")
-        # Fallback to mock causal impact
-        return await get_mock_causal_impact(ward_id)
+        if settings.demo_mode:
+            return await get_mock_causal_impact(ward_id)
+        raise HTTPException(status_code=503, detail="Causal impact analysis unavailable")
 
 
 @router.get("/mock/{ward_id}")
 async def get_mock_causal_impact(ward_id: str):
-    """Return a mock causal impact report for demo purposes"""
+    """Return a mock causal impact report for demo purposes (demo mode only)."""
+    if not settings.demo_mode:
+        raise HTTPException(status_code=404, detail="Demo causal impact endpoint disabled")
     return {
         "ward_id": ward_id,
         "intervention_date": "2026-01-15",
@@ -132,7 +139,9 @@ async def get_city_causal_history(
                     pre_days=14,
                     post_days=7,
                 )
-                est = impact.get("causal_estimate", {})
+                est = impact.get("causal_estimate")
+                if not est or impact.get("status") == "unavailable":
+                    continue
                 results.append(
                     {
                         "action_id": action.id,
@@ -140,36 +149,23 @@ async def get_city_causal_history(
                             "_", " "
                         ).capitalize(),
                         "ward": ward.name,
-                        "ate_ugm3": est.get("average_treatment_effect_ugm3", -35.0),
-                        "p_value": est.get("p_value", 0.05),
-                        "health_savings": est.get("health_savings_lakhs", 10.0),
+                        "ate_ugm3": est.get("average_treatment_effect_ugm3"),
+                        "p_value": est.get("p_value"),
+                        "health_savings": impact.get("health_impact", {}).get(
+                            "economic_value_saved_lakhs_inr"
+                        ),
                         "date": action.resolved_at.strftime("%Y-%m-%d")
                         if action.resolved_at
                         else action.created_at.strftime("%Y-%m-%d"),
                     }
                 )
             except Exception:
-                results.append(
-                    {
-                        "action_id": action.id,
-                        "intervention": action.target_type.replace(
-                            "_", " "
-                        ).capitalize(),
-                        "ward": ward.name,
-                        "ate_ugm3": -45.0,
-                        "p_value": 0.005,
-                        "health_savings": 12.5,
-                        "date": action.resolved_at.strftime("%Y-%m-%d")
-                        if action.resolved_at
-                        else action.created_at.strftime("%Y-%m-%d"),
-                    }
-                )
+                continue
 
-        # If no real resolved actions exist yet, return high quality seeded defaults
-        if not results:
+        # Only return seeded demo history when explicitly running in demo_mode
+        if not results and settings.demo_mode:
             from datetime import timedelta
 
-            # Let's seed with some realistic looking history for the UI
             wards = db.query(Ward).filter(Ward.city == city).limit(5).all()
             ward_names = (
                 [w.name for w in wards]
@@ -200,6 +196,7 @@ async def get_city_causal_history(
                         "p_value": p,
                         "health_savings": savings,
                         "date": date_str,
+                        "source_classification": "demo_seed",
                     }
                 )
 

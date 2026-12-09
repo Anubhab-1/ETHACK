@@ -5,6 +5,13 @@ import type {
 } from "./types";
 
 export function getMockFallbackData<T>(path: string, options?: RequestInit): T | undefined {
+  if (process.env.NEXT_PUBLIC_DEMO_MODE !== "true") {
+    return undefined;
+  }
+  const method = (options?.method || "GET").toUpperCase();
+  if (method !== "GET") {
+    return undefined;
+  }
   const url = path.toLowerCase();
 
   // Health Data Sources
@@ -44,10 +51,10 @@ export function getMockFallbackData<T>(path: string, options?: RequestInit): T |
     const baseAqi = isDelhi ? 260 : isMumbai ? 140 : 165;
     const cityName = isDelhi ? "Delhi" : isMumbai ? "Mumbai" : "Kolkata";
     return [
-      { station_id: 1, station_code: "ST01", name: `${cityName} Central`, lat: 22.57, lon: 88.36, city: cityName, aqi: baseAqi, category: baseAqi > 200 ? "Poor" : "Moderate", pm25: Math.round(baseAqi * 0.6), pm10: Math.round(baseAqi * 1.1), measured_at: new Date().toISOString() },
-      { station_id: 2, station_code: "ST02", name: `${cityName} North`, lat: 22.61, lon: 88.38, city: cityName, aqi: baseAqi + 25, category: "Poor", pm25: Math.round((baseAqi + 25) * 0.6), pm10: Math.round((baseAqi + 25) * 1.1), measured_at: new Date().toISOString() },
-      { station_id: 3, station_code: "ST03", name: `${cityName} South`, lat: 22.51, lon: 88.34, city: cityName, aqi: baseAqi - 30, category: "Moderate", pm25: Math.round((baseAqi - 30) * 0.6), pm10: Math.round((baseAqi - 30) * 1.1), measured_at: new Date().toISOString() },
-      { station_id: 4, station_code: "ST04", name: `${cityName} Industrial Zone`, lat: 22.55, lon: 88.42, city: cityName, aqi: baseAqi + 55, category: "Very Poor", pm25: Math.round((baseAqi + 55) * 0.6), pm10: Math.round((baseAqi + 55) * 1.1), measured_at: new Date().toISOString() },
+      { station_id: 1, station_code: "ST01", name: `${cityName} Central`, lat: 22.57, lon: 88.36, city: cityName, aqi: baseAqi, category: baseAqi > 200 ? "Poor" : "Moderate", pm25: Math.round(baseAqi * 0.6), pm10: Math.round(baseAqi * 1.1), measured_at: new Date().toISOString(), source: "Demo Fallback (Live Unavailable)", source_type: "unavailable", quality: "unavailable", stale: true, refresh_status: "offline" },
+      { station_id: 2, station_code: "ST02", name: `${cityName} North`, lat: 22.61, lon: 88.38, city: cityName, aqi: baseAqi + 25, category: "Poor", pm25: Math.round((baseAqi + 25) * 0.6), pm10: Math.round((baseAqi + 25) * 1.1), measured_at: new Date().toISOString(), source: "Demo Fallback (Live Unavailable)", source_type: "unavailable", quality: "unavailable", stale: true, refresh_status: "offline" },
+      { station_id: 3, station_code: "ST03", name: `${cityName} South`, lat: 22.51, lon: 88.34, city: cityName, aqi: baseAqi - 30, category: "Moderate", pm25: Math.round((baseAqi - 30) * 0.6), pm10: Math.round((baseAqi - 30) * 1.1), measured_at: new Date().toISOString(), source: "Demo Fallback (Live Unavailable)", source_type: "unavailable", quality: "unavailable", stale: true, refresh_status: "offline" },
+      { station_id: 4, station_code: "ST04", name: `${cityName} Industrial Zone`, lat: 22.55, lon: 88.42, city: cityName, aqi: baseAqi + 55, category: "Very Poor", pm25: Math.round((baseAqi + 55) * 0.6), pm10: Math.round((baseAqi + 55) * 1.1), measured_at: new Date().toISOString(), source: "Demo Fallback (Live Unavailable)", source_type: "unavailable", quality: "unavailable", stale: true, refresh_status: "offline" },
     ] as T;
   }
 
@@ -73,17 +80,18 @@ export function getMockFallbackData<T>(path: string, options?: RequestInit): T |
       city: isDelhi ? "Delhi" : isMumbai ? "Mumbai" : "Kolkata",
       bounds: [[centerLat - 0.1, centerLon - 0.1], [centerLat + 0.1, centerLon + 0.1]],
       grid,
-      source: "Sentinel-5P TROPOMI NO2 (calibrated proxy)",
-      real_data: true,
+      source: "Simulated Satellite Grid (Demo)",
+      source_classification: "simulated_satellite_grid",
+      source_type: "simulated_satellite_grid",
+      real_measurement: false,
+      orbit_metadata_live: false,
+      surface_proxy_live: false,
       fetched_at: new Date().toISOString()
     } as T;
   }
 
-  // Sensor Diagnostics
-  if (url.includes("/api/aqi/diagnostics/recalibrate") || url.includes("/api/aqi/diagnostics/dispatch")) {
-    return { status: "ok", message: "Station calibrated and diagnostics reset." } as T;
-  }
-  if (url.includes("/api/aqi/diagnostics")) {
+  // Sensor Diagnostics (GET only)
+  if (url.includes("/api/aqi/diagnostics") && !url.includes("/recalibrate") && !url.includes("/dispatch")) {
     return {
       city: "Kolkata",
       score: 88,
@@ -264,21 +272,8 @@ export function getMockFallbackData<T>(path: string, options?: RequestInit): T |
     } as T;
   }
 
-  // Model Training / Retraining Jobs
-  if (url.includes("/api/models/train") || url.includes("/api/models/job") || url.includes("/api/forecast-models/train") || url.includes("/training-job") || url.includes("/forecast/train")) {
-    return {
-      city: "Kolkata",
-      job_id: "mock-job-101",
-      status: "completed",
-      message: "XGBoost & ST-GCN AI Retraining job completed. Model RMSE improved to 9.8.",
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-      results: { rmse: 9.8, mae: 6.4, r2: 0.94 }
-    } as T;
-  }
-
-  // Models Artifacts List
-  if (url.includes("/api/models")) {
+  // Models Artifacts List (GET only)
+  if (url.includes("/api/models") && !url.includes("/train")) {
     return {
       models: [
         { filename: "xgboost_kolkata.json", city: "Kolkata", type: "XGBoost", rmse: 11.2, trained_at: "2026-07-20", size_bytes: 482000, modified_at: new Date().toISOString(), metrics: { status: "trained", rmse: 11.2 } },
@@ -287,40 +282,11 @@ export function getMockFallbackData<T>(path: string, options?: RequestInit): T |
     } as T;
   }
 
-  // Enforcement Recompute, Broadcast, Action & Decree Signoff
-  if (url.includes("/api/enforcement/recompute")) {
-    return { status: "ok", count: 8, message: "AI recompute completed successfully" } as T;
-  }
-  if (url.includes("/alert/confirm")) {
-    return { id: 1, alerts_sent: 14200, alerts_confirmed: 13100, ratio: 0.922 } as T;
-  }
-  if (url.includes("/broadcast")) {
-    return { id: 1, status: "broadcast_sent", alerts_sent: 14200, alerts_confirmed: 12850, updated: true } as T;
-  }
-  if (url.includes("/action")) {
-    return { status: "ok", success: true, message: "Status updated successfully" } as T;
-  }
-  if (url.includes("/api/enforcement/approve-decree")) {
-    return {
-      id: Math.floor(1000 + Math.random() * 9000),
-      ward_id: 1,
-      city: "Kolkata",
-      ward_name: "Park Street",
-      ward_lat: 22.57,
-      ward_lon: 88.36,
-      action_text: "Signed-off Statutory Decree",
-      target_type: "Industrial Restriction",
-      priority_score: 88.0,
-      status: "deployed",
-      created_at: new Date().toISOString()
-    } as T;
-  }
-
-  // Enforcement & Stats
+  // Enforcement & Stats (GET only)
   if (url.includes("/api/enforcement/stats")) {
     return { open: 12, deployed: 6, resolved: 24, total: 42 } as T;
   }
-  if (url.includes("/api/enforcement")) {
+  if (url.includes("/api/enforcement") && !url.includes("/recompute") && !url.includes("/alert/") && !url.includes("/broadcast") && !url.includes("/action") && !url.includes("/approve-decree")) {
     const actions: EnforcementAction[] = [
       { id: 101, ward_id: 1, ward_name: "Park Street", ward_no: 1, ward_lat: 22.55, ward_lon: 88.35, city: "Kolkata", priority_score: 92, action_text: "Deploy mist canon truck along Park Circus connector", target_type: "Traffic Corridor", status: "open", created_at: new Date().toISOString(), detected_at: new Date(Date.now() - 3600000).toISOString() },
       { id: 102, ward_id: 3, ward_name: "Ultadanga", ward_no: 3, ward_lat: 22.59, ward_lon: 88.39, city: "Kolkata", priority_score: 84, action_text: "Halt un-covered earthmoving at site #B-4", target_type: "Construction Site", status: "deployed", created_at: new Date(Date.now() - 7200000).toISOString(), detected_at: new Date(Date.now() - 10800000).toISOString(), acknowledged_at: new Date(Date.now() - 5400000).toISOString() },
@@ -459,38 +425,12 @@ export function getMockFallbackData<T>(path: string, options?: RequestInit): T |
     ] as T;
   }
 
-  // Citizen Alerts Subscription
-  if (url.includes("/api/citizen/subscribe")) {
-    return {
-      id: 501,
-      city: "Kolkata",
-      ward_id: 1,
-      language: "en",
-      notify_level: "high",
-      created_at: new Date().toISOString()
-    } as T;
-  }
-
-  // Citizen Reports
-  if (url.includes("/upvote")) {
-    return { id: 201, upvote_count: 15, status: "upvoted" } as T;
-  }
-  if (url.includes("/api/reports")) {
+  // Citizen Reports (GET only)
+  if (url.includes("/api/reports") && !url.includes("/upvote") && !url.includes("/inspector-routes") && !url.includes("/legal-query")) {
     return [
       { id: 201, ward_id: 1, city: "Kolkata", reporter_name: "Animesh R.", report_type: "Garbage Burning", description: "Open waste fire near railway tracks creating thick acrid smoke.", severity: "high", lat: 22.56, lon: 88.37, status: "pending", upvote_count: 14, created_at: new Date().toISOString(), ward_name: "Park Street" },
       { id: 202, ward_id: 3, city: "Kolkata", reporter_name: "Sujata M.", report_type: "Uncovered Construction Dust", description: "Demolition site without dust net barrier spreading PM10.", severity: "medium", lat: 22.59, lon: 88.39, status: "validated", upvote_count: 8, created_at: new Date(Date.now() - 3600000).toISOString(), ward_name: "Ultadanga" }
     ] as T;
-  }
-
-  // Advisory Ask
-  if (url.includes("/api/advisory/ask") || url.includes("/api/advisory")) {
-    return {
-      answer: "Air quality in Kolkata is currently **Poor (AQI ~178)**. For sensitive groups (children, elderly, asthmatics), N95 mask usage is strongly recommended. Outdoor exercise should be postponed until afternoon hours when boundary layer dispersion improves.",
-      aqi: 178,
-      category: "Poor",
-      language: "en",
-      session_id: "session-fallback-101"
-    } as T;
   }
 
   // Deliberation History

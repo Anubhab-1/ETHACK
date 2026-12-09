@@ -1,179 +1,169 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
-import { Play, Pause, RotateCcw, FastForward, Clock } from "lucide-react";
+import { useMemo } from "react";
+import { Radio, Clock, ShieldCheck, FastForward } from "lucide-react";
+import { ForecastPoint } from "@/lib/api";
+import { getAQITextColor } from "@/lib/aqi-colors";
 
 interface TimelineScrubberProps {
-  currentOffset: number; // in hours: -24 to +72 (0 is live now)
+  currentOffset: number; // 0 = live, +6, +12, +24, +48, +72
   onChangeOffset: (offset: number) => void;
   city: string;
+  isMock?: boolean;
+  cityAvgAQI?: number | null;
+  forecastPoints?: ForecastPoint[];
 }
+
+const HORIZONS = [
+  { offset: 0, label: "LIVE" },
+  { offset: 6, label: "+6h" },
+  { offset: 12, label: "+12h" },
+  { offset: 24, label: "+24h" },
+  { offset: 48, label: "+48h" },
+  { offset: 72, label: "+72h" },
+] as const;
 
 export function TimelineScrubber({
   currentOffset,
   onChangeOffset,
   city,
+  isMock = false,
+  cityAvgAQI = null,
+  forecastPoints = [],
 }: TimelineScrubberProps) {
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [playbackSpeed, setPlaybackSpeed] = useState<1 | 2 | 5>(1);
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
-  const currentOffsetRef = useRef(currentOffset);
+  const horizonMetrics = useMemo(() => {
+    const map = new Map<number, number>();
+    if (cityAvgAQI !== null) map.set(0, Math.round(cityAvgAQI));
+    for (const pt of forecastPoints) {
+      if (typeof pt.horizon_hours === "number" && typeof pt.predicted_aqi === "number") {
+        map.set(pt.horizon_hours, Math.round(pt.predicted_aqi));
+      }
+    }
+    return map;
+  }, [cityAvgAQI, forecastPoints]);
 
-  useEffect(() => {
-    currentOffsetRef.current = currentOffset;
+  const cleanestWindow = useMemo(() => {
+    const next24 = forecastPoints.filter((p) => p.horizon_hours > 0 && p.horizon_hours <= 24);
+    if (next24.length < 2) return null;
+    let bestIdx = 0;
+    let bestAvg = Infinity;
+    for (let i = 0; i < next24.length - 1; i++) {
+      const avg = (next24[i].predicted_aqi + next24[i + 1].predicted_aqi) / 2;
+      if (avg < bestAvg) {
+        bestAvg = avg;
+        bestIdx = i;
+      }
+    }
+    const fmt = (p: ForecastPoint) => {
+      const d = new Date(p.forecast_for);
+      return Number.isNaN(d.getTime())
+        ? `+${p.horizon_hours}h`
+        : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    };
+    return {
+      range: `${fmt(next24[bestIdx])}–${fmt(next24[bestIdx + 1])}`,
+      aqi: Math.round(bestAvg),
+      offset: next24[bestIdx].horizon_hours,
+    };
+  }, [forecastPoints]);
+
+  const targetTime = useMemo(() => {
+    const d = new Date();
+    d.setHours(d.getHours() + currentOffset);
+    return {
+      time: d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: true }),
+      date: d.toLocaleDateString([], { month: "short", day: "numeric" }),
+    };
   }, [currentOffset]);
 
-  // Auto-play interval
-  useEffect(() => {
-    if (isPlaying) {
-      const intervalMs = 1200 / playbackSpeed;
-      timerRef.current = setInterval(() => {
-        const next = currentOffsetRef.current + 1;
-        if (next >= 72) {
-          setIsPlaying(false);
-          onChangeOffset(72);
-        } else {
-          onChangeOffset(next);
-        }
-      }, intervalMs);
-    } else if (timerRef.current) {
-      clearInterval(timerRef.current);
-    }
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [isPlaying, playbackSpeed, onChangeOffset]);
-
-  // Compute label text for current offset
-  const getOffsetLabel = () => {
-    if (currentOffset === 0) return "🔴 LIVE STREAM";
-    if (currentOffset < 0) return `⏪ HISTORICAL (${Math.abs(currentOffset)}h ago)`;
-    return `⏩ FORECAST (+${currentOffset}h)`;
-  };
-
-  // Compute actual date/time string
-  const computedTime = new Date();
-  computedTime.setHours(computedTime.getHours() + currentOffset);
-  const formattedTime = computedTime.toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  });
-  const formattedDate = computedTime.toLocaleDateString([], {
-    month: "short",
-    day: "numeric",
-  });
+  const activeHorizonAqi = horizonMetrics.get(currentOffset);
+  const liveAqi = horizonMetrics.get(0);
+  const deltaFromLive =
+    currentOffset !== 0 && activeHorizonAqi !== undefined && liveAqi !== undefined
+      ? activeHorizonAqi - liveAqi
+      : null;
 
   return (
-    <div className="absolute bottom-4 left-4 right-4 z-[450] pointer-events-auto">
-      <div className="bg-[#080d16]/90 backdrop-blur-md border border-white/10 rounded-xl p-3 shadow-2xl flex flex-col gap-2 max-w-4xl mx-auto transition-all">
-        {/* Top Control Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => setIsPlaying(!isPlaying)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-500/20 text-orange-400 border border-orange-500/30 hover:bg-orange-500/30 transition-all font-medium cursor-pointer"
-              title={isPlaying ? "Pause playback" : "Play timeline"}
-            >
-              {isPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current" />}
-              <span>{isPlaying ? "Pause" : "Play Sim"}</span>
-            </button>
-
-            {/* Speed Multiplier */}
-            <div className="flex items-center bg-white/5 border border-white/10 rounded-lg p-0.5">
-              {([1, 2, 5] as const).map((s) => (
-                <button
-                  key={s}
-                  onClick={() => setPlaybackSpeed(s)}
-                  className={`px-2 py-0.5 rounded text-[11px] font-mono transition-colors ${
-                    playbackSpeed === s
-                      ? "bg-orange-500 text-white font-bold"
-                      : "text-gray-400 hover:text-white"
-                  }`}
-                >
-                  {s}x
-                </button>
-              ))}
-            </div>
-
-            {/* Reset to live */}
-            {currentOffset !== 0 && (
+    <div className="absolute bottom-4 left-3 right-3 z-[450] pointer-events-auto">
+      <div className="bg-surface-2/95 backdrop-blur-md border border-border-subtle rounded-2xl px-3.5 py-2.5 shadow-2xl max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-2.5 text-text-primary">
+        {/* Horizon Switcher Pills */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {HORIZONS.map((h) => {
+            const active = currentOffset === h.offset;
+            const aqi = horizonMetrics.get(h.offset);
+            const isLive = h.offset === 0;
+            return (
               <button
-                onClick={() => {
-                  setIsPlaying(false);
-                  onChangeOffset(0);
-                }}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-500/10 text-blue-400 border border-blue-500/20 hover:bg-blue-500/20 transition-all text-xs font-medium cursor-pointer"
+                key={h.offset}
+                type="button"
+                onClick={() => onChangeOffset(h.offset)}
+                aria-pressed={active}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                  active
+                    ? isLive
+                      ? "bg-red-500/15 border-red-500/45 text-red-700 dark:text-red-300 shadow-sm"
+                      : "bg-orange-500/20 border-orange-500/50 text-orange-700 dark:text-orange-300 shadow-sm"
+                    : "bg-surface-elevated border-border-subtle text-text-secondary hover:text-text-primary hover:border-border-hover"
+                }`}
               >
-                <RotateCcw className="w-3 h-3" />
-                <span>Jump to Live</span>
+                {isLive ? (
+                  <Radio className={`w-3 h-3 ${active ? "animate-pulse text-red-500" : ""}`} />
+                ) : (
+                  <FastForward className="w-3 h-3 opacity-70" />
+                )}
+                <span>{isLive && isMock ? "DEMO" : h.label}</span>
+                {aqi !== undefined && (
+                  <span
+                    className="font-mono text-[10px] font-black px-1 py-0.5 rounded bg-surface-2/80"
+                    style={{ color: getAQITextColor(aqi) }}
+                  >
+                    {aqi}
+                  </span>
+                )}
               </button>
-            )}
-          </div>
+            );
+          })}
+        </div>
 
-          {/* Time and Status Badge */}
-          <div className="flex items-center gap-3">
+        {/* Cleanest Hours Today + Delta + Target Timestamp */}
+        <div className="flex flex-wrap items-center gap-2.5 ml-auto text-xs">
+          {deltaFromLive !== null && (
             <span
-              className={`px-2 py-0.5 rounded text-[11px] font-semibold font-mono tracking-wider ${
-                currentOffset === 0
-                  ? "bg-red-500/20 text-red-400 border border-red-500/30 animate-pulse"
-                  : currentOffset < 0
-                  ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                  : "bg-blue-500/20 text-blue-300 border border-blue-500/30"
+              className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-bold border ${
+                deltaFromLive <= 0
+                  ? "bg-emerald-500/12 border-emerald-500/30 text-emerald-700 dark:text-emerald-300"
+                  : "bg-amber-500/12 border-amber-500/30 text-amber-700 dark:text-amber-300"
               }`}
             >
-              {getOffsetLabel()}
+              +{currentOffset}h: {deltaFromLive > 0 ? `+${deltaFromLive}` : deltaFromLive} AQI vs Live
             </span>
+          )}
+          {cleanestWindow && (
+            <button
+              type="button"
+              onClick={() => onChangeOffset(cleanestWindow.offset)}
+              title={`Jump map to cleanest predicted window in ${city}`}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/12 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition-colors text-[11px] font-semibold cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              <span>
+                Cleanest 24h: {cleanestWindow.range} (AQI {cleanestWindow.aqi})
+              </span>
+            </button>
+          )}
 
-            <div className="flex items-center gap-1.5 text-gray-300 font-mono text-xs" suppressHydrationWarning>
-              <Clock className="w-3.5 h-3.5 text-orange-400" />
-              <span className="text-white font-semibold" suppressHydrationWarning>{formattedTime}</span>
-              <span className="text-gray-500" suppressHydrationWarning>• {formattedDate}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Range Slider Track */}
-        <div className="relative flex items-center px-1">
-          <input
-            type="range"
-            min={-24}
-            max={72}
-            step={1}
-            value={currentOffset}
-            onChange={(e) => {
-              setIsPlaying(false);
-              onChangeOffset(Number(e.target.value));
-            }}
-            className="w-full h-2 bg-gray-800 rounded-lg appearance-none cursor-pointer accent-orange-500 focus:outline-none"
-          />
-        </div>
-
-        {/* Timeline Tick Labels */}
-        <div className="flex justify-between text-[10px] text-gray-400 font-mono px-1">
-          <span className="hover:text-white cursor-pointer" onClick={() => onChangeOffset(-24)}>
-            -24h
-          </span>
-          <span className="hover:text-white cursor-pointer" onClick={() => onChangeOffset(-12)}>
-            -12h
-          </span>
-          <span
-            className={`font-bold cursor-pointer transition-colors ${
-              currentOffset === 0 ? "text-orange-400 underline underline-offset-4" : "text-gray-300 hover:text-white"
-            }`}
-            onClick={() => onChangeOffset(0)}
+          <div
+            className="flex items-center gap-1.5 text-text-secondary font-mono text-[11px] pl-1"
+            suppressHydrationWarning
           >
-            NOW
-          </span>
-          <span className="hover:text-white cursor-pointer" onClick={() => onChangeOffset(24)}>
-            +24h
-          </span>
-          <span className="hover:text-white cursor-pointer" onClick={() => onChangeOffset(48)}>
-            +48h
-          </span>
-          <span className="hover:text-white cursor-pointer" onClick={() => onChangeOffset(72)}>
-            +72h
-          </span>
+            <Clock className="w-3.5 h-3.5 text-orange-500" />
+            <span className="text-text-primary font-semibold" suppressHydrationWarning>
+              {targetTime.time}
+            </span>
+            <span className="text-text-muted" suppressHydrationWarning>
+              · {targetTime.date}
+            </span>
+          </div>
         </div>
       </div>
     </div>

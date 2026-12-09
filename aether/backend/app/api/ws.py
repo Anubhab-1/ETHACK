@@ -14,12 +14,26 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 from sqlalchemy import func
 
 from app.api.aqi import aqi_to_category
-from app.api.auth import decode_access_token
+from app.api.auth import _extract_token, decode_access_token
+from app.config import get_settings
 from app.database import SessionLocal
 from app.models import Reading, Station
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+
+def _is_ws_origin_allowed(websocket: WebSocket) -> bool:
+    origin = (websocket.headers.get("origin") or "").strip()
+    if not origin:
+        return True
+    settings = get_settings()
+    allowed = {o.strip().rstrip("/") for o in (settings.allowed_origins or "").split(",") if o.strip()}
+    host = (websocket.headers.get("host") or "").strip()
+    if host:
+        allowed.add(f"http://{host}")
+        allowed.add(f"https://{host}")
+    return origin.rstrip("/") in allowed
 
 
 @router.websocket("/ws/live")
@@ -30,14 +44,15 @@ async def websocket_live_aqi(
 ):
     """
     WebSocket endpoint for real-time AQI telemetry updates.
-    Authenticates Bearer token (Authorization header or ?token= query param) before accepting.
+    Authenticates Bearer token, aether_session cookie (with Origin check), or ?token= before accepting.
     """
+    if not _is_ws_origin_allowed(websocket):
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+        return
+
     auth_header = websocket.headers.get("authorization", "")
-    raw_token = (
-        auth_header.split(" ", 1)[1].strip()
-        if auth_header.lower().startswith("bearer ")
-        else (token or "").strip()
-    )
+    session_cookie = websocket.cookies.get("aether_session")
+    raw_token = _extract_token(auth_header, session_cookie) or (token or "").strip()
     auth_bypass = os.environ.get("AETHER_AUTH_REQUIRED", "true").lower() == "false"
     if raw_token:
         try:

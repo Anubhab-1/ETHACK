@@ -24,23 +24,27 @@ from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.models import EnforcementAction, Reading, Station, Ward
 
 logger = logging.getLogger(__name__)
 
 
-def _get_ward_aqi_series(ward: Ward, days: int, db: Session) -> List[float]:
+def _get_ward_aqi_series(
+    ward: Ward, days: int, db: Session, allow_synthetic: bool = False
+) -> List[float]:
     """Get daily average AQI series for a ward over `days` days."""
     since = datetime.now(timezone.utc) - timedelta(days=days)
     stations = db.query(Station).filter(Station.city == ward.city, Station.active).all()
 
     if not stations:
-        # Simulate a realistic AQI series using seeded randomness
+        if not allow_synthetic:
+            return []
+        # Simulate a realistic AQI series using seeded randomness (demo mode only)
         rng = random.Random(ward.id + days)
         base_aqi = 120 + ward.industrial_score * 0.8 + ward.road_density * 15
         series = []
         for d in range(days):
-            # Diurnal and seasonal variation
             seasonal = 1.0 + 0.3 * math.cos((d - 30) * 2 * math.pi / 365)
             noise = rng.gauss(0, 15)
             series.append(round(max(20, base_aqi * seasonal + noise), 1))
@@ -60,6 +64,8 @@ def _get_ward_aqi_series(ward: Ward, days: int, db: Session) -> List[float]:
     )
 
     if len(readings) < 5:
+        if not allow_synthetic:
+            return []
         rng = random.Random(ward.id + days)
         base_aqi = 120 + ward.industrial_score * 0.8 + ward.road_density * 15
         return [round(max(20, base_aqi + rng.gauss(0, 14)), 1) for _ in range(days)]
@@ -72,8 +78,8 @@ def _get_ward_aqi_series(ward: Ward, days: int, db: Session) -> List[float]:
             daily.setdefault(day_key, []).append(r.aqi)
 
     series = [round(sum(daily[k]) / len(daily[k]), 1) for k in sorted(daily.keys())]
-    # Backfill earlier days with realistic diurnal/ward variance anchored to series[0] instead of flat padding
-    if len(series) < days:
+    # Backfill earlier days only in demo mode; in production return real daily points only
+    if len(series) < days and allow_synthetic:
         rng = random.Random(ward.id * 31 + days)
         anchor = series[0] if series else 140.0
         ward_bias = (ward.industrial_score * 0.15) + (ward.road_density * 1.8)
@@ -199,6 +205,7 @@ def compute_causal_impact(
         ATE, 95% CI, p-value, counterfactual series, actual series, interpretation
     """
     # 1. Get target ward
+    settings = get_settings()
     ward = db.query(Ward).filter(Ward.id == ward_id).first()
     if not ward:
         return {"error": "Ward not found"}
@@ -206,7 +213,9 @@ def compute_causal_impact(
     total_days = pre_days + post_days
 
     # 2. Get target AQI series
-    target_series = _get_ward_aqi_series(ward, total_days, db)
+    target_series = _get_ward_aqi_series(
+        ward, total_days, db, allow_synthetic=settings.demo_mode
+    )
 
     # 3. Find donor wards (same city, different ward, similar pre-period AQI)
     all_wards = db.query(Ward).filter(Ward.city == ward.city, Ward.id != ward_id).all()
@@ -214,7 +223,27 @@ def compute_causal_impact(
     # Limit donors to 4 for efficiency
     donor_wards = all_wards[:4] if len(all_wards) >= 4 else all_wards
 
-    donor_series = [_get_ward_aqi_series(dw, total_days, db) for dw in donor_wards]
+    donor_series = [
+        _get_ward_aqi_series(dw, total_days, db, allow_synthetic=settings.demo_mode)
+        for dw in donor_wards
+    ]
+    donor_series = [d for d in donor_series if len(d) >= post_days + 3]
+
+    if not settings.demo_mode and (len(target_series) < post_days + 3 or not donor_series):
+        return {
+            "ward_id": ward_id,
+            "ward_name": ward.name,
+            "city": ward.city,
+            "status": "unavailable",
+            "source_classification": "unavailable",
+            "intervention_type": intervention_type,
+            "reason": "Insufficient historical station readings for synthetic control analysis.",
+            "causal_estimate": None,
+            "health_impact": None,
+            "time_series": None,
+            "synthetic_control": None,
+            "interpretation": "Causal impact unavailable: insufficient historical station readings.",
+        }
 
     # Trim all series to same length
     min_len = min(len(target_series), *[len(d) for d in donor_series], total_days)
@@ -233,19 +262,7 @@ def compute_causal_impact(
         )
         counterfactual = [round(max(20.0, c + pre_offset), 1) for c in counterfactual]
 
-    # If post-period shows no observed divergence yet, model the intervention reduction trajectory
-    post_len = max(1, len(target_series) - actual_pre_len)
-    mean_post_diff = (
-        sum(abs(target_series[i] - counterfactual[i]) for i in range(actual_pre_len, len(target_series)))
-        / post_len
-    )
-    if mean_post_diff < 5.0:
-        effect_pct = 0.22 if "halt" in intervention_type.lower() or "ban" in intervention_type.lower() else 0.16
-        for i in range(actual_pre_len, len(target_series)):
-            ramp = min(1.0, (i - actual_pre_len + 1) / 4.0)
-            target_series[i] = round(max(25.0, counterfactual[i] * (1.0 - effect_pct * ramp)), 1)
-
-    # 5. Compute ATE (Average Treatment Effect)
+    # 5. Compute ATE (Average Treatment Effect) strictly from observed post-period divergence
     post_actual = target_series[actual_pre_len:]
     post_counterfactual = counterfactual[actual_pre_len:]
 
@@ -312,6 +329,7 @@ def compute_causal_impact(
         "ward_id": ward_id,
         "ward_name": ward.name,
         "city": ward.city,
+        "status": "ok" if stations and len(post_actual) >= 3 else "insufficient_data",
         "intervention_type": intervention_type,
         "period": {
             "pre_days": actual_pre_len,
@@ -485,10 +503,6 @@ class CausalImpactAnalyzer:
             control_series_list.append(
                 [max(20.0, 160.0 + rng.gauss(0, 15)) for _ in range(total_days)]
             )
-
-        # Post-intervention reduction simulation for target
-        for t in range(pre_period_days, total_days):
-            target_series[t] -= 35.0 + rng.uniform(-5.0, 5.0)
 
         intervention_dt = pd.to_datetime(intervention_date)
         pre_start = (intervention_dt - timedelta(days=pre_period_days)).strftime(

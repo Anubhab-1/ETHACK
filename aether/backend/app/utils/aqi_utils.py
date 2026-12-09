@@ -45,42 +45,83 @@ _COMPASS = [
 
 
 def aqi_to_category(aqi: Optional[float]) -> str:
-    """Map a numeric AQI value to its India CPCB category label."""
+    """Map a numeric AQI value to its India CPCB category label (continuous, gap-free)."""
     if aqi is None:
         return "Unknown"
-    for lo, hi, cat in AQI_CATEGORIES:
-        if lo <= aqi <= hi:
-            return cat
+    if aqi <= 50:
+        return "Good"
+    if aqi <= 100:
+        return "Satisfactory"
+    if aqi <= 200:
+        return "Moderate"
+    if aqi <= 300:
+        return "Poor"
+    if aqi <= 400:
+        return "Very Poor"
     return "Severe"
 
 
+# Continuous India CPCB NAQI pollutant breakpoints: (c_lo, c_hi, i_lo, i_hi)
 _AQI_BREAKPOINTS = {
     "pm25": [
-        (0, 30, 0, 50),
-        (31, 60, 51, 100),
-        (61, 90, 101, 200),
-        (91, 120, 201, 300),
-        (121, 250, 301, 400),
-        (251, 500, 401, 500),
+        (0.0, 30.0, 0.0, 50.0),
+        (30.0, 60.0, 50.0, 100.0),
+        (60.0, 90.0, 100.0, 200.0),
+        (90.0, 120.0, 200.0, 300.0),
+        (120.0, 250.0, 300.0, 400.0),
+        (250.0, 500.0, 400.0, 500.0),
     ],
     "pm10": [
-        (0, 50, 0, 50),
-        (51, 100, 51, 100),
-        (101, 250, 101, 200),
-        (251, 350, 201, 300),
-        (351, 430, 301, 400),
-        (431, 600, 401, 500),
+        (0.0, 50.0, 0.0, 50.0),
+        (50.0, 100.0, 50.0, 100.0),
+        (100.0, 250.0, 100.0, 200.0),
+        (250.0, 350.0, 200.0, 300.0),
+        (350.0, 430.0, 300.0, 400.0),
+        (430.0, 600.0, 400.0, 500.0),
+    ],
+    "no2": [
+        (0.0, 40.0, 0.0, 50.0),
+        (40.0, 80.0, 50.0, 100.0),
+        (80.0, 180.0, 100.0, 200.0),
+        (180.0, 280.0, 200.0, 300.0),
+        (280.0, 400.0, 300.0, 400.0),
+        (400.0, 800.0, 400.0, 500.0),
+    ],
+    "so2": [
+        (0.0, 40.0, 0.0, 50.0),
+        (40.0, 80.0, 50.0, 100.0),
+        (80.0, 380.0, 100.0, 200.0),
+        (380.0, 800.0, 200.0, 300.0),
+        (800.0, 1600.0, 300.0, 400.0),
+        (1600.0, 2400.0, 400.0, 500.0),
+    ],
+    "co": [
+        (0.0, 1.0, 0.0, 50.0),
+        (1.0, 2.0, 50.0, 100.0),
+        (2.0, 10.0, 100.0, 200.0),
+        (10.0, 17.0, 200.0, 300.0),
+        (17.0, 34.0, 300.0, 400.0),
+        (34.0, 68.0, 400.0, 500.0),
+    ],
+    "o3": [
+        (0.0, 50.0, 0.0, 50.0),
+        (50.0, 100.0, 50.0, 100.0),
+        (100.0, 168.0, 100.0, 200.0),
+        (168.0, 208.0, 200.0, 300.0),
+        (208.0, 748.0, 300.0, 400.0),
+        (748.0, 1000.0, 400.0, 500.0),
     ],
 }
 
 
 def compute_sub_index(concentration: float, pollutant: str) -> Optional[float]:
-    """Compute Indian AQI sub-index for a pollutant."""
+    """Compute Indian CPCB AQI sub-index for a pollutant."""
     if pollutant not in _AQI_BREAKPOINTS:
         return None
+    val = max(0.0, float(concentration))
     for c_lo, c_hi, i_lo, i_hi in _AQI_BREAKPOINTS[pollutant]:
-        if c_lo <= concentration <= c_hi:
-            return i_lo + (i_hi - i_lo) * (concentration - c_lo) / (c_hi - c_lo)
+        if c_lo <= val <= c_hi:
+            return i_lo + (i_hi - i_lo) * (val - c_lo) / (c_hi - c_lo)
     return 500.0
 
 
@@ -101,36 +142,56 @@ def compute_aqi(pm25: Optional[float], pm10: Optional[float]) -> tuple[Optional[
     return round(aqi, 1), aqi_to_category(aqi)
 
 
+def compute_indian_aqi(
+    pm25: Optional[float] = None,
+    pm10: Optional[float] = None,
+    no2: Optional[float] = None,
+    so2: Optional[float] = None,
+    co: Optional[float] = None,
+    o3: Optional[float] = None,
+) -> tuple[Optional[float], str]:
+    """Compute Indian CPCB AQI across all available NAQI pollutants."""
+    sub_indices = []
+    for pollutant, val in (
+        ("pm25", pm25),
+        ("pm10", pm10),
+        ("no2", no2),
+        ("so2", so2),
+        ("co", co),
+        ("o3", o3),
+    ):
+        if val is not None:
+            si = compute_sub_index(val, pollutant)
+            if si is not None:
+                sub_indices.append(si)
+    if not sub_indices:
+        return None, "Unknown"
+    aqi = round(max(sub_indices), 1)
+    return aqi, aqi_to_category(aqi)
+
+
 def idw_interpolate(
     target_lat: float,
     target_lon: float,
     points: list,
     power: float = 2.0,
-    min_dist: float = 0.001,
-) -> float:
-    """Inverse Distance Weighted (IDW) interpolation.
-
-    Args:
-        target_lat: Target latitude.
-        target_lon: Target longitude.
-        points: List of (lat, lon, value) tuples.
-        power: IDW power parameter (higher = more local influence).
-        min_dist: Minimum distance to prevent division by zero.
-    """
+    min_dist: float = 0.1,
+) -> Optional[float]:
+    """Inverse Distance Weighted (IDW) interpolation using Haversine distance (km)."""
     if not points:
-        return DEFAULT_AQI
+        return None
 
     total_weight = 0.0
     weighted_sum = 0.0
 
     for lat, lon, value in points:
-        dist = math.sqrt((lat - target_lat) ** 2 + (lon - target_lon) ** 2)
-        w = 1.0 / max(dist**power, min_dist**power)
+        dist_km = haversine_km(lat, lon, target_lat, target_lon)
+        w = 1.0 / max(dist_km**power, min_dist**power)
         total_weight += w
         weighted_sum += w * value
 
     if total_weight == 0:
-        return DEFAULT_AQI
+        return None
 
     return round(weighted_sum / total_weight, 1)
 

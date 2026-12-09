@@ -1,35 +1,68 @@
-# Render Blueprint — AETHER Platform
+# Render Blueprint — AETHER Platform (Staging / Production)
 # Docs: https://render.com/docs/blueprint-spec
 
 databases:
   - name: aether-db
     databaseName: aether_db
     user: aether_user
-    plan: free
+    plan: starter
 
 services:
-  # ── FastAPI Backend ────────────────────────────────────────────────────────
+  # ── Redis Cache & Distributed Locks ─────────────────────────────────────────
+  - type: redis
+    name: aether-redis
+    plan: starter
+    ipAllowList: []
+
+  # ── FastAPI Backend ─────────────────────────────────────────────────────────
   - type: web
     name: aether-backend
     runtime: docker
     rootDir: aether/backend
     dockerfilePath: ./Dockerfile
-    plan: free
+    plan: starter
+    preDeployCommand: alembic upgrade head
+    healthCheckPath: /api/health/ready
     envVars:
       - key: DATABASE_URL
         fromDatabase:
           name: aether-db
           property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: aether-redis
+          property: connectionString
       - key: DEFAULT_CITY
         value: Kolkata
       - key: APP_ENV
         value: production
+      - key: LOG_FORMAT
+        value: json
+      - key: AETHER_COOKIE_SECURE
+        value: "true"
+      - key: AETHER_JWT_SECRET
+        generateValue: true
+      - key: SENTRY_ERROR_SAMPLE_RATE
+        value: "1.0"
+      - key: SENTRY_TRACES_SAMPLE_RATE
+        value: "0.1"
       - key: ALLOWED_ORIGINS
-        # Update this after Vercel deploy with your actual Vercel URL
         value: https://ethack-weld.vercel.app,http://localhost:3000
-      # Optional — add these in Render dashboard for live data
-      # - key: CPCB_API_KEY
-      #   value: your_key_here
-      # - key: OPENAI_API_KEY
-      #   value: your_key_here
-    healthCheckPath: /api/health
+
+  # ── Next.js Frontend ────────────────────────────────────────────────────────
+  - type: web
+    name: aether-frontend
+    runtime: docker
+    rootDir: aether/frontend
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    healthCheckPath: /
+    envVars:
+      - key: AETHER_BACKEND_URL
+        fromService:
+          type: web
+          name: aether-backend
+          property: hostport
+      - key: PORT
+        value: "3000"

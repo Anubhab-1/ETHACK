@@ -52,6 +52,7 @@ def send_sms_notification(message: str, to_number: str | None = None) -> str:
             logger.error(f"❌ Error invoking Twilio API: {e}")
             return f"error_{str(e)}"
 
-    # Mock fallback
-    logger.info(f"📱 [SMS Simulated Dispatch] To: {target_num} | Message: {message}")
+    # Mock fallback (redact phone number in logs for DPDP compliance)
+    masked_num = f"***{target_num[-4:]}" if len(target_num) >= 4 else "***"
+    logger.info(f"📱 [SMS Simulated Dispatch] To: {masked_num} | Message: {message}")
     return "simulated"

@@ -277,14 +277,14 @@ def get_current_aqi_for_ward(
     db: Session,
     stations: Optional[List[Station]] = None,
     latest_readings: Optional[Dict[int, float]] = None,
-) -> float:  # noqa
+) -> Optional[float]:  # noqa
     """Get interpolated AQI for a ward using IDW spatial interpolation across active stations."""
     if stations is None:
         stations = (
             db.query(Station).filter(Station.city == ward.city, Station.active).all()
         )
     if not stations:
-        return DEFAULT_AQI
+        return None
 
     station_map = {st.id: st for st in stations}
 

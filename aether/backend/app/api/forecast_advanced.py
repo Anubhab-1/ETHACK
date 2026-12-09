@@ -254,11 +254,13 @@ def generate_mock_forecast_with_ci(
     return {
         "ward_id": ward.id,
         "ward_name": ward.name,
-        "model": "ST-GCN (Deterministic Fallback)",
+        "model": "Heuristic Fallback (Experimental Graph Forecast Disabled)",
+        "indicative": True,
+        "source_classification": "heuristic_fallback",
         "forecast_hours": hours,
         "predictions": predictions,
-        "rmse_24h": 10.5,
-        "rmse_72h": 18.3,
+        "rmse_24h": None,
+        "rmse_72h": None,
         "graph_nodes": 6,
         "graph_edges": 12,
     }
@@ -291,11 +293,13 @@ async def fallback_xgboost_forecast(
     return {
         "ward_id": ward.id,
         "ward_name": ward.name,
-        "model": "XGBoost Fallback",
+        "model": "XGBoost+Weather (Indicative)",
+        "indicative": True,
+        "source_classification": "modelled",
         "forecast_hours": len(predictions),
         "predictions": predictions,
-        "rmse_24h": 12.4,
-        "rmse_72h": 22.1,
+        "rmse_24h": None,
+        "rmse_72h": None,
         "graph_nodes": 1,
         "graph_edges": 0,
         "feature_attribution": get_forecast_feature_attribution(ward, db, "XGBoost"),
@@ -431,9 +435,5 @@ async def get_advanced_forecast(
         except Exception as e:
             logger.warning(f"Failed to execute torch ST-GCN model: {e}")
 
-    # 6. Fallback if torch fails or not available
-    res = generate_mock_forecast_with_ci(ward, hours, current_aqi)
-    res["feature_attribution"] = get_forecast_feature_attribution(
-        ward, db, "ST-GCN (Fallback)"
-    )
-    return res
+    # 6. Delegate to real XGBoost+Weather pipeline if torch is unavailable
+    return await fallback_xgboost_forecast(ward, db, hours)

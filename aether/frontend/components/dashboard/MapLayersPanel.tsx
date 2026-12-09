@@ -1,5 +1,7 @@
 "use client";
 
+import { Plus, Minus } from "lucide-react";
+
 interface MapLayersPanelProps {
   minimized: boolean;
   onToggleMinimize: () => void;
@@ -56,21 +58,22 @@ export function MapLayersPanel({
   onToggleCalibration,
 }: MapLayersPanelProps) {
   return (
-    <div className="glass-card p-3 md:p-4 w-56 text-xs space-y-3 border border-white/5 shadow-lg bg-gray-950/90">
+    <div className="rounded-xl p-3 md:p-4 w-full md:w-56 text-xs space-y-3 border border-border-subtle shadow-lg bg-surface-2/95 backdrop-blur-md text-text-primary">
       <div className="flex items-center justify-between cursor-pointer select-none" onClick={onToggleMinimize}>
-        <p className="text-gray-400 font-bold text-[9px] uppercase tracking-wider text-orange-500">
+        <p className="font-bold text-[9px] uppercase tracking-wider text-orange-500">
           Map Layers & Controls
         </p>
-        <span className="text-[10px] text-gray-400">{minimized ? "➕" : "➖"}</span>
+        <span className="text-text-muted">{minimized ? <Plus className="w-3.5 h-3.5" /> : <Minus className="w-3.5 h-3.5" />}</span>
       </div>
 
       {!minimized && (
         <>
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-gray-300 text-[11px] font-medium">Wind Flow Layer</span>
+              <span className="text-text-secondary text-[11px] font-medium">Wind Flow Layer</span>
               <input
                 type="checkbox"
+                aria-label="Toggle Wind Flow Layer"
                 checked={showWind}
                 onChange={(e) => onToggleWind(e.target.checked)}
                 className="w-4 h-4 rounded text-orange-500 accent-orange-500 cursor-pointer"
@@ -86,6 +89,7 @@ export function MapLayersPanel({
                   </div>
                   <input
                     type="range"
+                    aria-label="Wind direction degrees"
                     min="0"
                     max="360"
                     step="5"
@@ -101,6 +105,7 @@ export function MapLayersPanel({
                   </div>
                   <input
                     type="range"
+                    aria-label="Wind speed km/h"
                     min="0.5"
                     max="40"
                     step="0.5"
@@ -121,24 +126,26 @@ export function MapLayersPanel({
             )}
           </div>
 
-          <div className="border-t border-white/5 pt-2 flex items-center justify-between">
-            <span className="text-gray-300 text-[11px] font-medium">Citizen Reports</span>
+          <div className="border-t border-border-subtle pt-2 flex items-center justify-between">
+            <span className="text-text-secondary text-[11px] font-medium">Citizen Reports</span>
             <input
               type="checkbox"
+              aria-label="Toggle Citizen Reports Layer"
               checked={showCitizenReports}
               onChange={(e) => onToggleCitizenReports(e.target.checked)}
               className="w-4 h-4 rounded text-orange-500 accent-orange-500 cursor-pointer"
             />
           </div>
 
-          <div className="border-t border-white/5 pt-2 space-y-2">
+          <div className="border-t border-border-subtle pt-2 space-y-2">
             <div className="flex items-center justify-between">
               <div>
-                <span className="text-gray-300 text-[11px] font-medium">Sentinel-5P NO₂</span>
-                <span className="text-[9px] text-amber-400/70 ml-1">(calibrated proxy)</span>
+                <span className="text-text-secondary text-[11px] font-medium">Sentinel-5P NO₂</span>
+                <span className="text-[9px] text-amber-600 dark:text-amber-400/70 ml-1">(calibrated proxy)</span>
               </div>
               <input
                 type="checkbox"
+                aria-label="Toggle Sentinel-5P NO2 Layer"
                 checked={showSatellite}
                 onChange={(e) => onToggleSatellite(e.target.checked)}
                 className="w-4 h-4 rounded text-orange-500 accent-orange-500 cursor-pointer"
@@ -156,10 +163,11 @@ export function MapLayersPanel({
             )}
           </div>
 
-          <div className="border-t border-white/5 pt-2 flex items-center justify-between">
-            <span className="text-gray-300 text-[11px] font-medium">Mitigation Route</span>
+          <div className="border-t border-border-subtle pt-2 flex items-center justify-between">
+            <span className="text-text-secondary text-[11px] font-medium">Mitigation Route</span>
             <input
               type="checkbox"
+              aria-label="Toggle Mitigation Route Layer"
               checked={showRoute}
               onChange={(e) => onToggleRoute(e.target.checked)}
               className="w-4 h-4 rounded text-orange-500 accent-orange-500 cursor-pointer"
@@ -168,42 +176,43 @@ export function MapLayersPanel({
             />
           </div>
 
-          <div className="border-t border-white/5 pt-2 flex items-center justify-between">
+          <div className="border-t border-border-subtle pt-2 flex items-center justify-between">
             <div>
-              <span className="text-gray-300 text-[11px] font-medium">🔥 NASA Hotspots</span>
-              <span className="text-[9px] text-red-400/80 ml-1">(FIRMS)</span>
+              <span className="text-text-secondary text-[11px] font-medium">NASA Hotspots</span>
+              <span className="text-[9px] text-red-600 dark:text-red-400/80 ml-1">(FIRMS)</span>
             </div>
             <input
               type="checkbox"
+              aria-label="Toggle NASA Hotspots Layer"
               checked={showHotspots}
               onChange={(e) => onToggleHotspots(e.target.checked)}
               className="w-4 h-4 rounded text-red-500 accent-red-500 cursor-pointer"
             />
           </div>
 
-          <div className="border-t border-white/5 pt-2 space-y-1">
+          <div className="border-t border-border-subtle pt-2 space-y-1">
             <button
               onClick={onOpenCommuteModal}
-              className="w-full py-1.5 px-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 font-bold text-[10px] flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-lg shadow-emerald-500/10"
+              className="w-full py-1.5 px-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30 font-bold text-[10px] flex items-center justify-center gap-1.5 transition-all cursor-pointer"
             >
-              <span>🧭 Clean-Air Commute</span>
+              <span>Clean-Air Commute</span>
             </button>
             {hasCommuteRoute && (
               <button
                 onClick={onClearCommuteRoute}
-                className="text-[9px] text-gray-400 hover:text-red-400 block text-center w-full underline cursor-pointer"
+                className="text-[9px] text-text-muted hover:text-red-500 block text-center w-full underline cursor-pointer"
               >
-                ✕ Clear Route Overlay
+                Clear Route Overlay
               </button>
             )}
           </div>
 
-          <div className="pt-2 border-t border-white/5 flex gap-2">
+          <div className="pt-2 border-t border-border-subtle flex gap-2">
             <button
               onClick={onToggleCalibration}
-              className="flex-1 py-1 text-[9px] bg-gray-900 border border-gray-800 text-orange-400 hover:text-orange-300 rounded font-bold transition-colors cursor-pointer text-center"
+              className="flex-1 py-1 text-[9px] bg-surface-elevated border border-border-subtle text-orange-800 dark:text-orange-400 hover:border-orange-500/40 rounded font-bold transition-colors cursor-pointer text-center"
             >
-              📊 Calibration Curve
+              Calibration Curve
             </button>
           </div>
         </>

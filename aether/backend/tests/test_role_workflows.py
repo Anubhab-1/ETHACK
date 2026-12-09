@@ -84,7 +84,14 @@ def test_ortools_vrp_route_optimization(client):
         "n_inspectors": 1,
         "time_budget_hours": 8.0
     }
-    response = client.post("/api/reports/inspector-routes", json=payload)
+    from app.api.auth import create_access_token
+
+    tok = create_access_token("officer@aether.cv", "field_officer", "Field Officer")
+    response = client.post(
+        "/api/reports/inspector-routes",
+        json=payload,
+        headers={"Authorization": f"Bearer {tok}"},
+    )
     assert response.status_code == 200
     data = response.json()
     assert "routes" in data
