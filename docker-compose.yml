@@ -29,7 +29,7 @@ services:
     image: redis:7.2-alpine
     command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-6380}:6379"
     volumes:
       - redis_data:/data
     restart: unless-stopped
@@ -74,7 +74,7 @@ services:
       - LOG_FORMAT=${LOG_FORMAT:-json}
       - DATABASE_URL=postgresql://${POSTGRES_USER:-aether}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@timescaledb:5432/${POSTGRES_DB:-aether_national}
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:3000}
-      - AETHER_COOKIE_SECURE=${AETHER_COOKIE_SECURE:-false}
+      - AETHER_COOKIE_SECURE=${AETHER_COOKIE_SECURE:-true}
       - AETHER_JWT_SECRET=${AETHER_JWT_SECRET:?Set AETHER_JWT_SECRET in .env}
       - REDIS_URL=redis://redis:6379/0
       - SENTRY_DSN=${SENTRY_DSN:-}

@@ -1,14 +1,15 @@
-FROM node:20-slim
+FROM node:22-slim
 
 WORKDIR /frontend
 
-COPY package.json package-lock.json* ./
-RUN npm ci
+COPY package.json ./
+RUN npm install --no-audit --no-fund
 
 COPY . .
 
 ENV NEXT_PUBLIC_API_URL=http://localhost:8000
 ENV PORT=3000
+ENV NODE_OPTIONS="--max-old-space-size=4096"
 
 RUN npm run build \
     && useradd --create-home --shell /bin/bash nextjs \
