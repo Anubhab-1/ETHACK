@@ -48,19 +48,6 @@ services:
       - key: SMTP_FROM_EMAIL
         sync: false
 
-  - type: web
-    name: aether-frontend
-    runtime: docker
-    dockerfilePath: ./aether/frontend/Dockerfile
-    dockerContext: ./aether/frontend
-    envVars:
-      - key: PORT
-        value: "3000"
-      - key: AETHER_BACKEND_URL
-        sync: false
-      - key: NEXT_PUBLIC_API_URL
-        value: ""
-
   - type: redis
     name: aether-redis
     ipAllowList: []
