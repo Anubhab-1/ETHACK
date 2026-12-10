@@ -47,7 +47,12 @@ def _get_redis():
     try:
         import redis  # type: ignore
 
-        client = redis.Redis.from_url(redis_url, decode_responses=True, socket_timeout=2.0)
+        client = redis.Redis.from_url(
+            redis_url,
+            decode_responses=True,
+            socket_timeout=5.0,
+            socket_connect_timeout=5.0,
+        )
         client.ping()
         _REDIS_CLIENT = client
     except Exception as exc:
