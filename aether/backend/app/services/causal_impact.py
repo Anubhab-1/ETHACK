@@ -18,16 +18,66 @@ from __future__ import annotations
 import logging
 import math
 import random
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
+import requests
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models import EnforcementAction, Reading, Station, Ward
+from app.utils.aqi_utils import compute_indian_aqi
 
 logger = logging.getLogger(__name__)
+
+_HIST_AQ_CACHE: Dict[Tuple[float, float], Tuple[float, List[float]]] = {}
+
+
+def _fetch_open_meteo_historical_series(lat: float, lon: float, days: int) -> List[float]:
+    """
+    Fetch real Copernicus CAMS / Open-Meteo Air Quality historical hourly pm2_5 & pm10
+    (past_days=45) and aggregate to daily CPCB AQI values when local DB lacks 17+ days.
+    """
+    key = (round(lat, 2), round(lon, 2))
+    cached = _HIST_AQ_CACHE.get(key)
+    if cached and (time.time() - cached[0]) < 3600:
+        return cached[1][-days:]
+
+    try:
+        resp = requests.get(
+            "https://air-quality-api.open-meteo.com/v1/air-quality",
+            params={
+                "latitude": lat,
+                "longitude": lon,
+                "hourly": "pm2_5,pm10",
+                "past_days": min(60, max(14, days)),
+                "forecast_days": 1,
+                "timezone": "UTC",
+            },
+            timeout=10,
+        )
+        resp.raise_for_status()
+        hourly = resp.json().get("hourly") or {}
+        times = hourly.get("time") or []
+        pm25s = hourly.get("pm2_5") or []
+        pm10s = hourly.get("pm10") or []
+        daily_buckets: Dict[str, List[float]] = {}
+        for idx, ts in enumerate(times):
+            day_key = str(ts)[:10]
+            p25 = float(pm25s[idx]) if idx < len(pm25s) and pm25s[idx] is not None else None
+            p10 = float(pm10s[idx]) if idx < len(pm10s) and pm10s[idx] is not None else None
+            aqi_val, _ = compute_indian_aqi(pm25=p25, pm10=p10)
+            if aqi_val is not None:
+                daily_buckets.setdefault(day_key, []).append(float(aqi_val))
+        series = [round(sum(daily_buckets[d]) / len(daily_buckets[d]), 1) for d in sorted(daily_buckets.keys())]
+        if series:
+            _HIST_AQ_CACHE[key] = (time.time(), series)
+        return series[-days:]
+    except Exception as exc:
+        logger.debug("Open-Meteo historical AQ fallback skipped: %s", exc)
+        return []
 
 
 def _get_ward_aqi_series(
@@ -64,6 +114,10 @@ def _get_ward_aqi_series(
     )
 
     if len(readings) < 5:
+        if (get_settings().app_env or "").lower() != "testing":
+            hist = _fetch_open_meteo_historical_series(ward.lat, ward.lon, days)
+            if len(hist) >= 17:
+                return hist
         if not allow_synthetic:
             return []
         rng = random.Random(ward.id + days)
@@ -78,6 +132,10 @@ def _get_ward_aqi_series(
             daily.setdefault(day_key, []).append(r.aqi)
 
     series = [round(sum(daily[k]) / len(daily[k]), 1) for k in sorted(daily.keys())]
+    if len(series) < 17 and (get_settings().app_env or "").lower() != "testing":
+        hist = _fetch_open_meteo_historical_series(ward.lat, ward.lon, days)
+        if len(hist) >= 17:
+            return hist
     # Backfill earlier days only in demo mode; in production return real daily points only
     if len(series) < days and allow_synthetic:
         rng = random.Random(ward.id * 31 + days)
