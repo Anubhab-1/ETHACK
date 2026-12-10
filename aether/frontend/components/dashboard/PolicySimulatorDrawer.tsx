@@ -95,7 +95,7 @@ export function PolicySimulatorDrawer({
   if (!open) return null;
 
   return (
-    <div className="absolute top-14 right-3 sm:top-24 sm:right-3 z-[850] w-[calc(100vw-24px)] sm:w-[360px] max-h-[calc(100%-11rem)] overflow-y-auto rounded-2xl border border-orange-500/35 bg-surface-2/95 backdrop-blur-xl shadow-2xl p-4 space-y-3.5 pointer-events-auto animate-slide-up">
+    <div className="absolute top-14 right-3 sm:top-24 sm:right-3 z-[850] w-[calc(100vw-24px)] sm:w-[360px] max-h-[calc(100%-11rem)] overflow-y-auto rounded-2xl border border-slate-900/12 dark:border-amber-400/35 bg-white/90 dark:bg-[#091020]/88 backdrop-blur-2xl shadow-2xl p-4 space-y-3.5 pointer-events-auto animate-slide-up">
       {/* Header */}
       <div className="flex items-start justify-between gap-2 border-b border-border-subtle pb-2.5">
         <div>

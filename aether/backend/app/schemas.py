@@ -80,6 +80,8 @@ class HeatmapPoint(BaseModel):
     lon: float
     aqi: Optional[float] = None
     category: str
+    population: Optional[int] = None
+    svi_index: Optional[float] = None
     measured_at: Optional[datetime] = None
     source: str = "IDW(power=2.0) from WAQI/CPCB"
     source_type: ProvenanceType = "interpolated"

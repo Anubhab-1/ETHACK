@@ -1,4 +1,4 @@
-const CACHE_NAME = "aether-cache-v3";
+const CACHE_NAME = "aether-cache-v4";
 const PRECACHE_ASSETS = [
   "/",
   "/dashboard",
@@ -45,6 +45,7 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
 
   const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
 
   // 1. API requests: Network-First, cache fresh responses for offline reading
   if (url.pathname.startsWith("/api/")) {
@@ -119,6 +120,7 @@ self.addEventListener("fetch", (event) => {
         return networkResponse;
       }).catch((err) => {
         console.log("Fetch failed for asset:", event.request.url, err);
+        return Response.error();
       });
     })
   );

@@ -43,6 +43,10 @@ def run_bootstrap(include_mock_reports: bool | None = None) -> None:
             seed_kolkata_wards(db)
             seed_delhi_wards(db)
             seed_mumbai_wards(db)
+        else:
+            from app.scripts.seed_wards import sync_realistic_ward_geography
+
+            sync_realistic_ward_geography(db)
 
         if include_mock_reports and db.query(CitizenReport).count() == 0:
             logger.info("Seeding initial dev citizen reports...")

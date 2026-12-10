@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { LandingClient } from "@/components/LandingClient";
-import type { LiveAQIPoint } from "@/lib/api";
+import type { LandingSummaryResponse } from "@/lib/api";
 
 export const metadata: Metadata = {
   title: "AETHER — Live Urban Air Quality & 72-Hour Forecast",
@@ -15,27 +15,26 @@ export const metadata: Metadata = {
   },
 };
 
-async function fetchInitialLiveAQI(): Promise<Record<string, LiveAQIPoint[]>> {
+async function fetchInitialLandingSummary(): Promise<LandingSummaryResponse | null> {
   const backend = (
     process.env.AETHER_BACKEND_URL ||
     process.env.NEXT_PUBLIC_API_URL ||
     ""
   ).replace(/\/$/, "");
-  if (!backend) return {};
+  if (!backend) return null;
   try {
-    const res = await fetch(`${backend}/api/aqi/live?city=Kolkata`, {
+    const res = await fetch(`${backend}/api/aqi/landing-summary`, {
       next: { revalidate: 300 },
       signal: AbortSignal.timeout(2500),
     });
-    if (!res.ok) return {};
-    const data = (await res.json()) as LiveAQIPoint[];
-    return Array.isArray(data) ? { Kolkata: data } : {};
+    if (!res.ok) return null;
+    return (await res.json()) as LandingSummaryResponse;
   } catch {
-    return {};
+    return null;
   }
 }
 
 export default async function LandingPage() {
-  const initialLive = await fetchInitialLiveAQI();
-  return <LandingClient initialLive={initialLive} />;
+  const initialSummary = await fetchInitialLandingSummary();
+  return <LandingClient initialSummary={initialSummary} />;
 }

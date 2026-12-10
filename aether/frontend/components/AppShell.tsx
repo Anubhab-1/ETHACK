@@ -11,6 +11,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { api, isDemoEnvironment, getMockSources, isUsingMockData, isSourceMock, MockSource, logoutUser, AuthUser } from "@/lib/api";
 import { useAether, SUPPORTED_CITIES } from "@/lib/AetherContext";
 import { AvatarMenu } from "@/components/AvatarMenu";
+import { AtmosphericBackdrop } from "@/components/AtmosphericBackdrop";
 import { PageTransition } from "@/components/MotionPrimitives";
 import { getAQITextColor } from "@/lib/aqi-colors";
 import {
@@ -671,10 +672,24 @@ export function AppShell({ children, city: propCity, liveAQI, headerActions }: A
           </div>
         )}
 
-        <main id="main-content" tabIndex={-1} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pb-16 md:pb-0 focus:outline-none">
+        <main id="main-content" tabIndex={-1} className="relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden pb-16 md:pb-0 focus:outline-none">
+          {!pathname.startsWith("/dashboard") && (
+            <div aria-hidden="true" className="pointer-events-none sticky top-0 h-0 z-0 overflow-visible">
+              <div className="relative h-[420px] w-full overflow-hidden">
+                <AtmosphericBackdrop
+                  variant="ambient"
+                  city={city}
+                  aqi={resolvedAQI ?? null}
+                  windSpeed={null}
+                  color={aqiColor}
+                  isDark={theme === "dark"}
+                />
+              </div>
+            </div>
+          )}
           <PageTransition
             key={pathname}
-            className={pathname.startsWith("/dashboard") ? "h-full w-full" : "min-h-full w-full"}
+            className={pathname.startsWith("/dashboard") ? "relative z-10 h-full w-full" : "relative z-10 min-h-full w-full"}
           >
             {children}
           </PageTransition>

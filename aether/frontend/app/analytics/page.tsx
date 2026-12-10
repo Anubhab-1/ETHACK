@@ -9,21 +9,12 @@ import CausalImpactPanel from "@/components/CausalImpactPanel";
 import { SensorDiagnostics } from "@/components/SensorDiagnostics";
 import { WardScorecardPanel } from "@/components/WardScorecardPanel";
 import { ProvenanceBadge } from "@/components/ProvenanceBadge";
+import { MultiCityComparePanel, MultiCityMetric } from "@/components/analytics/MultiCityComparePanel";
 import { getAQILevel, getAQITextColor } from "@/lib/aqi-colors";
 import { AnimatedNumber, StaggerContainer, StaggerItem } from "@/components/MotionPrimitives";
-import { TrendingUp, BarChart2, Activity, Radio, RefreshCw, ArrowUpRight, ArrowDownRight, Scale, Award } from "lucide-react";
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend } from "recharts";
+import { TrendingUp, BarChart2, Activity, Radio, ArrowUpRight, ArrowDownRight, Scale, Award } from "lucide-react";
 
 type AnalyticsTab = "forecast" | "scorecard" | "compare" | "causal" | "sensors";
-
-interface CitySummary {
-  city: string;
-  avgAqi: number;
-  maxAqi: number;
-  topWard: string;
-  severeCount: number;
-  wardCount: number;
-}
 
 export default function AnalyticsPage() {
   const { city, setCity, selectedWardId, selectedWardName, isOfficerOrAbove } = useAether();
@@ -49,7 +40,7 @@ export default function AnalyticsPage() {
   const [fcLoading, setFcLoading] = useState(true);
 
   // Multi-city compare state
-  const [citySummaries, setCitySummaries] = useState<CitySummary[]>([]);
+  const [citySummaries, setCitySummaries] = useState<MultiCityMetric[]>([]);
   const [compareLoading, setCompareLoading] = useState(false);
   const [analyticsError, setAnalyticsError] = useState<string | null>(null);
 
@@ -114,23 +105,43 @@ export default function AnalyticsPage() {
   const loadCompare = async () => {
     setCompareLoading(true);
     try {
-      const res = await Promise.all(
-        SUPPORTED_CITIES.map(async (c) => {
-          const pts = await api.heatmap(c);
-          const valid = pts.filter((p): p is typeof p & { aqi: number } => typeof p.aqi === "number" && p.aqi > 0);
-          const avg = valid.length ? Math.round(valid.reduce((s, p) => s + p.aqi, 0) / valid.length) : 0;
-          const peak = valid.reduce((best, p) => (p.aqi > best.aqi ? p : best), valid[0] || { aqi: 0, ward_name: "—" });
-          const severeCount = valid.filter((p) => p.aqi > 300).length;
-          return {
-            city: c,
-            avgAqi: avg,
-            maxAqi: Math.round(peak?.aqi || 0),
-            topWard: peak?.ward_name || "—",
-            severeCount,
-            wardCount: pts.length,
-          };
-        })
-      );
+      const [landingRes, heatmaps] = await Promise.all([
+        api.landingSummary().catch(() => null),
+        Promise.all(SUPPORTED_CITIES.map((c) => api.heatmap(c))),
+      ]);
+
+      const res: MultiCityMetric[] = SUPPORTED_CITIES.map((c, idx) => {
+        const pts = heatmaps[idx] ?? [];
+        const valid = pts.filter((p): p is typeof p & { aqi: number } => typeof p.aqi === "number" && p.aqi > 0);
+        const avg = valid.length ? Math.round(valid.reduce((s, p) => s + p.aqi, 0) / valid.length) : 0;
+        const peak = valid.reduce((best, p) => (p.aqi > best.aqi ? p : best), valid[0] || { aqi: 0, ward_name: "—", ward_id: undefined });
+        const cleanest = valid.reduce((best, p) => (p.aqi < best.aqi ? p : best), valid[0] || { aqi: 0, ward_name: "—", ward_id: undefined });
+
+        const bandCounts = { good: 0, satisfactory: 0, moderate: 0, poor: 0, veryPoor: 0, severe: 0 };
+        for (const p of valid) {
+          if (p.aqi <= 50) bandCounts.good += 1;
+          else if (p.aqi <= 100) bandCounts.satisfactory += 1;
+          else if (p.aqi <= 200) bandCounts.moderate += 1;
+          else if (p.aqi <= 300) bandCounts.poor += 1;
+          else if (p.aqi <= 400) bandCounts.veryPoor += 1;
+          else bandCounts.severe += 1;
+        }
+
+        return {
+          city: c,
+          avgAqi: avg,
+          minAqi: Math.round(cleanest?.aqi || 0),
+          maxAqi: Math.round(peak?.aqi || 0),
+          topWard: peak?.ward_name || "—",
+          topWardId: peak?.ward_id,
+          cleanestWard: cleanest?.ward_name || "—",
+          cleanestWardId: cleanest?.ward_id,
+          severeCount: bandCounts.veryPoor + bandCounts.severe,
+          wardCount: pts.length,
+          bandCounts,
+          summary: landingRes?.cities?.[c] ?? null,
+        };
+      });
       setCitySummaries(res);
     } catch (err) {
       setAnalyticsError(err instanceof Error ? err.message : "Failed to load multi-city comparison.");
@@ -360,84 +371,13 @@ export default function AnalyticsPage() {
 
         {/* TAB 2: MULTI-CITY COMPARE */}
         {tab === "compare" && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <p className="text-xs text-text-muted">Click any city card to switch active workspace city.</p>
-              <button
-                onClick={loadCompare}
-                disabled={compareLoading}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-elevated hover:border-border-hover border border-border-subtle text-xs text-text-secondary cursor-pointer"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${compareLoading ? "animate-spin" : ""}`} />
-                <span>Refresh</span>
-              </button>
-            </div>
-            {citySummaries.length > 0 && (
-              <div className="p-4 rounded-2xl surface-card">
-                <div className="text-xs font-semibold text-text-secondary mb-3">Avg vs Peak AQI Across Cities</div>
-                <div className="h-56 w-full min-w-0">
-                  <ResponsiveContainer width="100%" height={224} minWidth={0} minHeight={224}>
-                    <BarChart data={citySummaries} margin={{ top: 5, right: 16, left: -16, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                      <XAxis dataKey="city" stroke="#94a3b8" tick={{ fontSize: 11 }} />
-                      <YAxis stroke="#94a3b8" tick={{ fontSize: 11 }} />
-                      <Tooltip
-                        contentStyle={{ background: "#090d16", border: "1px solid #1e293b", borderRadius: "8px", fontSize: "12px" }}
-                      />
-                      <Legend wrapperStyle={{ fontSize: "11px" }} />
-                      <Bar dataKey="avgAqi" name="Avg AQI" fill="#f97316" radius={[6, 6, 0, 0]} />
-                      <Bar dataKey="maxAqi" name="Peak AQI" fill="#f43f5e" radius={[6, 6, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            )}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {compareLoading && citySummaries.length === 0 ? (
-                <div className="col-span-3 py-12 text-center text-xs text-slate-500">Comparing national airsheds...</div>
-              ) : (
-                citySummaries.map((cs) => {
-                  const lvl = getAQILevel(cs.avgAqi);
-                  const isCurrent = cs.city === city;
-                  return (
-                    <button
-                      key={cs.city}
-                      type="button"
-                      onClick={() => setCity(cs.city)}
-                      className={`text-left p-5 rounded-2xl border space-y-3 transition-colors cursor-pointer surface-card ${
-                        isCurrent
-                          ? "!border-orange-500/50 bg-orange-500/10"
-                          : ""
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <h3 className="text-base font-bold text-text-primary">{cs.city}</h3>
-                        <span
-                          className="px-2 py-0.5 rounded text-xs font-mono font-bold border"
-                          style={{ color: lvl.color, borderColor: `${lvl.color}44`, background: `${lvl.color}15` }}
-                        >
-                          Avg {cs.avgAqi}
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-border-subtle">
-                        <div>
-                          <div className="text-text-muted">Peak AQI</div>
-                          <div className="font-mono font-bold text-rose-500">{cs.maxAqi}</div>
-                        </div>
-                        <div>
-                          <div className="text-text-muted">Severe Wards</div>
-                          <div className="font-mono font-bold text-amber-500">{cs.severeCount} / {cs.wardCount}</div>
-                        </div>
-                      </div>
-                      <div className="text-[11px] text-text-muted truncate">
-                        Hotspot: <span className="text-text-primary">{cs.topWard}</span>
-                      </div>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </div>
+          <MultiCityComparePanel
+            activeCity={city}
+            onSelectCity={setCity}
+            cities={citySummaries}
+            loading={compareLoading}
+            onRefresh={loadCompare}
+          />
         )}
 
         {/* TAB 3: CAUSAL IMPACT */}

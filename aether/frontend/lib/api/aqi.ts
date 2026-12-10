@@ -19,6 +19,9 @@ export const aqiApi = {
   liveAQI: (city = "Kolkata") =>
     apiFetch<LiveAQIPoint[]>(`/api/aqi/live?city=${encodeURIComponent(city)}`),
 
+  landingSummary: () =>
+    apiFetch<import("./types").LandingSummaryResponse>("/api/aqi/landing-summary"),
+
   heatmap: (city = "Kolkata") =>
     apiFetch<HeatmapPoint[]>(`/api/aqi/heatmap?city=${encodeURIComponent(city)}`),
 

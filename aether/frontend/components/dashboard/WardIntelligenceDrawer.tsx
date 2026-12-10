@@ -1,12 +1,15 @@
 "use client";
 
+import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
+  ArrowLeftRight,
   BarChart2,
   Cpu,
   GraduationCap,
   Hospital,
+  MapPin,
   Sliders,
   Sparkles,
   Users,
@@ -15,6 +18,7 @@ import {
 import {
   AttributionResponse,
   ForecastPoint,
+  HeatmapPoint,
   LiveAQIPoint,
   WardDetail,
 } from "@/lib/api";
@@ -41,7 +45,9 @@ interface WardIntelligenceDrawerProps {
   wardLoading: boolean;
   wardError: string | null;
   selectedWard: WardDetail | null;
+  heatmapData?: HeatmapPoint[];
   liveData: LiveAQIPoint[];
+  onSelectWard?: (wardId: number) => void;
   dataSources: { waqi_configured: boolean; live_active?: boolean; status?: string } | null;
   attribution: AttributionResponse | null;
   forecast: ForecastPoint[];
@@ -74,7 +80,9 @@ export function WardIntelligenceDrawer({
   wardLoading,
   wardError,
   selectedWard,
+  heatmapData = [],
   liveData,
+  onSelectWard,
   dataSources,
   attribution,
   forecast,
@@ -88,6 +96,59 @@ export function WardIntelligenceDrawer({
   onOpenPolicySimulator,
   onOpenCommittee,
 }: WardIntelligenceDrawerProps) {
+  const [compareWardId, setCompareWardId] = useState<number | "">("");
+
+  useEffect(() => {
+    setCompareWardId("");
+  }, [city, selectedWard?.id]);
+
+  const wardMetrics = useMemo(() => {
+    if (!selectedWard) return null;
+    const valid = heatmapData.filter((w) => typeof w.aqi === "number" && Number.isFinite(w.aqi));
+    const sorted = [...valid].sort((a, b) => (b.aqi ?? 0) - (a.aqi ?? 0));
+    const rankIdx = sorted.findIndex((w) => w.ward_id === selectedWard.id);
+    const cityMean =
+      valid.length > 0 ? Math.round(valid.reduce((s, w) => s + (w.aqi ?? 0), 0) / valid.length) : null;
+    const activeAqi = displayedWardAqi ?? selectedWard.aqi;
+    const deltaMean =
+      cityMean !== null && activeAqi !== null ? Math.round(activeAqi - cityMean) : null;
+
+    // Nearest CPCB/WAQI station distance (Haversine km)
+    let nearestStation: { name: string; distKm: number } | null = null;
+    for (const st of liveData) {
+      if (!Number.isFinite(st.lat) || !Number.isFinite(st.lon)) continue;
+      const toRad = (deg: number) => (deg * Math.PI) / 180;
+      const dLat = toRad(st.lat - selectedWard.lat);
+      const dLon = toRad(st.lon - selectedWard.lon);
+      const a =
+        Math.sin(dLat / 2) ** 2 +
+        Math.cos(toRad(selectedWard.lat)) * Math.cos(toRad(st.lat)) * Math.sin(dLon / 2) ** 2;
+      const distKm = 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      if (!nearestStation || distKm < nearestStation.distKm) {
+        nearestStation = { name: st.name, distKm };
+      }
+    }
+
+    return {
+      rank: rankIdx >= 0 ? rankIdx + 1 : null,
+      totalWards: sorted.length,
+      cityMean,
+      deltaMean,
+      nearestStation,
+    };
+  }, [selectedWard, heatmapData, liveData, displayedWardAqi]);
+
+  const compareWard = useMemo(() => {
+    if (!compareWardId) return null;
+    return heatmapData.find((w) => w.ward_id === compareWardId) ?? null;
+  }, [heatmapData, compareWardId]);
+
+  const comparableOptions = useMemo(() => {
+    return [...heatmapData]
+      .filter((w) => w.ward_id !== selectedWard?.id)
+      .sort((a, b) => (b.aqi ?? 0) - (a.aqi ?? 0));
+  }, [heatmapData, selectedWard?.id]);
+
   return (
     <>
       {open && (
@@ -97,9 +158,9 @@ export function WardIntelligenceDrawer({
         />
       )}
       <div
-        className={`fixed md:relative inset-x-0 md:inset-auto bottom-0 md:bottom-auto md:right-0 md:top-0 transition-all duration-300 ease-in-out bg-surface-2 overflow-y-auto ${
+        className={`fixed md:relative inset-x-0 md:inset-auto bottom-0 md:bottom-auto md:right-0 md:top-0 transition-all duration-300 ease-in-out bg-white/95 dark:bg-[#080e1c]/95 backdrop-blur-2xl overflow-y-auto ${
           open
-            ? "max-h-[72dvh] md:max-h-none md:h-full w-full md:w-80 xl:w-96 rounded-t-2xl md:rounded-none border-t md:border-t-0 md:border-l border-border-subtle shadow-2xl md:shadow-none opacity-100 z-[1200] md:z-[990] pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0"
+            ? "max-h-[72dvh] md:max-h-none md:h-full w-full md:w-80 xl:w-96 rounded-t-2xl md:rounded-none border-t md:border-t-0 md:border-l border-slate-900/12 dark:border-white/12 shadow-2xl md:shadow-none opacity-100 z-[1200] md:z-[990] pb-[calc(4.5rem+env(safe-area-inset-bottom))] md:pb-0"
             : "h-0 md:h-full w-full md:w-0 opacity-0 pointer-events-none z-[-1] overflow-hidden"
         }`}
       >
@@ -196,13 +257,50 @@ export function WardIntelligenceDrawer({
                         {selectedWard.school_count > 1 ? "s" : ""}
                       </span>
                     )}
-                    {selectedWard.population && (
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-elevated border border-border-subtle text-text-secondary text-[10px] font-medium">
-                        <Users className="w-3 h-3" />
-                        {(selectedWard.population / 1000).toFixed(0)}K residents
-                      </span>
+                      {selectedWard.population && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-elevated border border-border-subtle text-text-secondary text-[10px] font-medium">
+                          <Users className="w-3 h-3" />
+                          {(selectedWard.population / 1000).toFixed(0)}K residents
+                        </span>
+                      )}
+                    </div>
+
+                    {wardMetrics && (wardMetrics.rank || wardMetrics.nearestStation) && (
+                      <div className="grid grid-cols-2 gap-2 pt-1">
+                        {wardMetrics.rank !== null && (
+                          <div className="rounded-xl border border-border-subtle bg-surface-elevated px-2.5 py-2 text-[10px]">
+                            <span className="block text-text-muted uppercase tracking-wider text-[8px]">City Rank</span>
+                            <span className="font-mono font-bold text-text-primary text-xs">
+                              #{wardMetrics.rank} <span className="text-text-muted font-normal">of {wardMetrics.totalWards}</span>
+                            </span>
+                            {wardMetrics.deltaMean !== null && (
+                              <span
+                                className={`block text-[10px] font-mono font-semibold mt-0.5 ${
+                                  wardMetrics.deltaMean > 0
+                                    ? "text-orange-500"
+                                    : "text-emerald-600 dark:text-emerald-400"
+                                }`}
+                              >
+                                {wardMetrics.deltaMean > 0 ? `+${wardMetrics.deltaMean}` : wardMetrics.deltaMean} vs {city} avg
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {wardMetrics.nearestStation && (
+                          <div className="rounded-xl border border-border-subtle bg-surface-elevated px-2.5 py-2 text-[10px] min-w-0">
+                            <span className="text-text-muted uppercase tracking-wider text-[8px] flex items-center gap-1">
+                              <MapPin className="w-2.5 h-2.5 text-sky-400" /> Nearest Monitor
+                            </span>
+                            <span className="block truncate font-semibold text-text-primary text-[11px] mt-0.5" title={wardMetrics.nearestStation.name}>
+                              {wardMetrics.nearestStation.name}
+                            </span>
+                            <span className="font-mono text-text-muted text-[10px]">
+                              {wardMetrics.nearestStation.distKm.toFixed(1)} km away
+                            </span>
+                          </div>
+                        )}
+                      </div>
                     )}
-                  </div>
 
                   {selectedWard.svi_index !== undefined && (
                     <div className="bg-orange-500/10 border border-orange-500/25 rounded-xl p-3 space-y-2 mt-1">
@@ -469,6 +567,77 @@ export function WardIntelligenceDrawer({
                 </div>
 
                 <div className="border-t border-border-subtle" />
+
+                {/* Ward vs Ward Side-by-Side Comparison */}
+                {comparableOptions.length > 0 && (
+                  <div className="rounded-xl border border-border-subtle bg-surface-elevated p-3 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="compare-ward-select" className="text-[10px] font-bold uppercase tracking-wider text-text-muted flex items-center gap-1.5">
+                        <ArrowLeftRight className="w-3 h-3 text-amber-500" />
+                        Compare With Ward
+                      </label>
+                    </div>
+                    <select
+                      id="compare-ward-select"
+                      value={compareWardId}
+                      onChange={(e) => setCompareWardId(e.target.value ? Number(e.target.value) : "")}
+                      className="w-full rounded-lg border border-border-subtle bg-surface px-2.5 py-1.5 text-xs text-text-primary focus:outline-none focus:border-amber-400"
+                    >
+                      <option value="">Select another ward in {city}…</option>
+                      {comparableOptions.map((w) => (
+                        <option key={w.ward_id} value={w.ward_id}>
+                          {w.ward_name} (AQI {w.aqi !== null ? Math.round(w.aqi) : "—"})
+                        </option>
+                      ))}
+                    </select>
+
+                    {compareWard && (() => {
+                      const baseAqi = displayedWardAqi ?? selectedWard.aqi;
+                      const diff =
+                        baseAqi !== null && compareWard.aqi !== null
+                          ? Math.round(baseAqi - compareWard.aqi)
+                          : null;
+                      return (
+                        <div className="grid grid-cols-2 gap-2 text-[11px] pt-1">
+                          <div className="rounded-lg bg-surface p-2 border border-border-subtle">
+                            <p className="font-semibold text-text-primary truncate">{selectedWard.name}</p>
+                            <p className="font-mono font-black text-base mt-0.5" style={{ color: getAQITextColor(baseAqi) }}>
+                              {baseAqi !== null ? Math.round(baseAqi) : "—"}
+                            </p>
+                            <p className="text-[9px] text-text-muted">SVI {(selectedWard.svi_index * 100).toFixed(0)}%</p>
+                          </div>
+                          <div className="rounded-lg bg-surface p-2 border border-border-subtle">
+                            <p className="font-semibold text-text-primary truncate">{compareWard.ward_name}</p>
+                            <p className="font-mono font-black text-base mt-0.5" style={{ color: getAQITextColor(compareWard.aqi) }}>
+                              {compareWard.aqi !== null ? Math.round(compareWard.aqi) : "—"}
+                            </p>
+                            <p className="text-[9px] text-text-muted">
+                              {typeof compareWard.svi_index === "number" ? `SVI ${(compareWard.svi_index * 100).toFixed(0)}%` : compareWard.category}
+                            </p>
+                          </div>
+                          <div className="col-span-2 flex items-center justify-between text-[10px] pt-1 border-t border-border-subtle">
+                            <span className="text-text-secondary font-mono">
+                              {diff !== null
+                                ? diff === 0
+                                  ? "Identical AQI level"
+                                  : `${selectedWard.name.split(" ")[0]} is ${Math.abs(diff)} AQI ${diff > 0 ? "higher" : "lower"}`
+                                : "AQI diff unavailable"}
+                            </span>
+                            {onSelectWard && (
+                              <button
+                                type="button"
+                                onClick={() => onSelectWard(compareWard.ward_id)}
+                                className="text-orange-500 hover:underline font-semibold cursor-pointer"
+                              >
+                                Inspect →
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                )}
 
                 <div className="space-y-2">
                   <button

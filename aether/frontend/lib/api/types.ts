@@ -1,5 +1,45 @@
 export type ProvenanceType = "measured" | "interpolated" | "modelled" | "stale" | "unavailable";
 
+export interface LandingWardSummary {
+  ward_id: number;
+  ward_no: number;
+  ward_name: string;
+  aqi: number;
+  lat?: number;
+  lon?: number;
+}
+
+export interface LandingForecastPoint {
+  horizon_hours: number;
+  avg_aqi: number;
+  source: string;
+}
+
+export interface LandingCitySummary {
+  city: string;
+  avg_aqi: number | null;
+  category: string;
+  dominant_pollutant: string | null;
+  active_station_count: number;
+  measured_station_count: number;
+  stale_station_count: number;
+  peak_ward: LandingWardSummary | null;
+  cleanest_ward: LandingWardSummary | null;
+  search_wards: LandingWardSummary[];
+  wind_speed: number | null;
+  wind_dir: number | null;
+  weather_source: string;
+  measured_at: string | null;
+  provenance: "measured" | "stale" | "unavailable";
+  forecast_outlook: LandingForecastPoint[];
+  cleanest_window: LandingForecastPoint | null;
+}
+
+export interface LandingSummaryResponse {
+  cities: Record<string, LandingCitySummary>;
+  generated_at: string;
+}
+
 export interface LiveAQIPoint {
   station_id: number;
   station_code: string;
@@ -29,6 +69,8 @@ export interface HeatmapPoint {
   lon: number;
   aqi: number | null;
   category: string;
+  population?: number | null;
+  svi_index?: number | null;
   measured_at?: string | null;
   source?: string;
   source_type?: ProvenanceType;

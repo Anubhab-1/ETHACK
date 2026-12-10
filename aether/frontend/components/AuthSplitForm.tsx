@@ -7,6 +7,7 @@ import { ArrowRight, Eye, EyeOff, Loader2, ShieldCheck } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/AuthContext";
 import { sanitizeNextPath } from "@/lib/redirect";
+import { AtmosphericBackdrop } from "@/components/AtmosphericBackdrop";
 
 interface AuthSplitFormProps {
   mode: "login" | "signup";
@@ -55,6 +56,7 @@ export function AuthSplitForm({ mode }: AuthSplitFormProps) {
   const [resetMessage, setResetMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sceneCity, setSceneCity] = useState<"Kolkata" | "Delhi" | "Mumbai">("Kolkata");
 
   const nextParam = searchParams.get("next") || searchParams.get("returnTo");
   const isSignup = mode === "signup";
@@ -104,7 +106,7 @@ export function AuthSplitForm({ mode }: AuthSplitFormProps) {
   return (
     <div className="min-h-screen bg-surface text-text-primary grid grid-cols-1 lg:grid-cols-12">
       {/* Left: Form Column */}
-      <div className="lg:col-span-6 flex flex-col justify-between px-6 sm:px-12 py-8 sm:py-12">
+      <main className="lg:col-span-6 flex flex-col justify-between px-6 sm:px-12 py-8 sm:py-12">
         <div className="flex items-center justify-between">
           <Link
             href="/"
@@ -348,37 +350,60 @@ export function AuthSplitForm({ mode }: AuthSplitFormProps) {
         <p className="text-[13px] text-text-muted text-center lg:text-left">
           Protected by httpOnly cookie sessions and CSRF validation.
         </p>
-      </div>
+      </main>
 
       {/* Right: Atmospheric Branded Panel */}
-      <div
-        className="hidden lg:flex lg:col-span-6 flex-col justify-between p-12 text-white relative overflow-hidden"
-        style={{
-          background:
-            "radial-gradient(65% 50% at 80% 15%, rgba(251,191,36,0.28) 0%, transparent 70%), radial-gradient(45% 40% at 15% 45%, rgba(249,115,22,0.18) 0%, transparent 70%), radial-gradient(50% 45% at 50% 90%, rgba(34,211,238,0.12) 0%, transparent 75%), #070B14",
-        }}
+      <aside
+        className="hidden lg:flex lg:col-span-6 flex-col justify-between p-12 text-white relative overflow-hidden bg-[#050914]"
       >
-        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-white/15 bg-white/[0.06] w-fit text-[13px] font-medium text-[#B6C0D0]">
-          <ShieldCheck className="w-4 h-4 text-amber-400" />
-          <span>Urban Air Quality Intelligence</span>
+        <AtmosphericBackdrop
+          city={sceneCity}
+          aqi={135}
+          windSpeed={8}
+          color="#F59E0B"
+          isDark={true}
+          variant="hero"
+        />
+
+        <div className="relative z-10 flex items-center justify-between gap-4">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-white/15 bg-[#091020]/70 backdrop-blur-md text-[13px] font-medium text-[#CBD5E1]">
+            <ShieldCheck className="w-4 h-4 text-amber-400" />
+            <span>Urban Air Quality Intelligence</span>
+          </div>
+
+          <div className="inline-flex items-center gap-1 p-1 rounded-full border border-white/15 bg-[#091020]/70 backdrop-blur-md">
+            {(["Kolkata", "Delhi", "Mumbai"] as const).map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setSceneCity(c)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
+                  sceneCity === c ? "bg-amber-400 text-[#1A0F00]" : "text-[#CBD5E1] hover:text-white"
+                }`}
+              >
+                {c}
+              </button>
+            ))}
+          </div>
         </div>
 
-        <div className="space-y-4 max-w-md">
-          <h2 className="text-[36px] font-bold tracking-tight leading-tight text-white">
-            Cleaner air starts with shared visibility.
+        <div className="relative z-10 space-y-4 max-w-md">
+          <h2 className="font-editorial text-[38px] font-semibold tracking-tight leading-tight text-white">
+            Cleaner air starts with{" "}
+            <span className="italic font-normal text-amber-300">shared visibility.</span>
           </h2>
-          <p className="text-[16px] text-[#B6C0D0] leading-relaxed">
+          <p className="text-[16px] text-[#CBD5E1] leading-relaxed">
             Residents report local smoke and dust in seconds. Municipal teams verify hotspots, coordinate field dispatch, and track impact across wards.
           </p>
         </div>
 
-        <div className="rounded-2xl border border-white/12 bg-white/[0.06] backdrop-blur-md p-5 max-w-md space-y-1.5">
+        <div className="relative z-10 rounded-2xl border border-white/14 bg-[#091020]/72 backdrop-blur-xl p-5 max-w-md space-y-1.5 shadow-[0_20px_50px_rgba(0,0,0,0.45)]">
           <p className="text-[14px] font-semibold text-white">Public telemetry stays open</p>
-          <p className="text-[13px] text-[#B6C0D0] leading-relaxed">
+          <p className="text-[13px] text-[#CBD5E1] leading-relaxed">
             Live AQI maps, ward forecasts, and community feeds remain readable without signing in.
           </p>
         </div>
-      </div>
+      </aside>
     </div>
   );
 }

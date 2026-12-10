@@ -153,6 +153,157 @@ def get_live_aqi(
     return result
 
 
+@router.get("/aqi/landing-summary")
+def get_landing_summary(
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    """Return one cached, provenance-rich summary for the public landing page."""
+    response.headers["Cache-Control"] = "public, s-maxage=30, stale-while-revalidate=60"
+    cache_key = ("landing-summary", "all-cities")
+    cached = _AQI_CACHE.get(cache_key)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
+
+    from app.models import Weather
+
+    cities: dict[str, dict[str, Any]] = {}
+    for city in ("Kolkata", "Delhi", "Mumbai"):
+        ensure_readings_exist(city, db)
+
+        stations = db.query(Station).filter(Station.city == city, Station.active).all()
+        station_ids = [station.id for station in stations]
+        latest_readings = []
+        if station_ids:
+            latest_times = (
+                db.query(Reading.station_id, func.max(Reading.measured_at).label("latest_time"))
+                .filter(Reading.station_id.in_(station_ids))
+                .group_by(Reading.station_id)
+                .subquery()
+            )
+            latest_readings = (
+                db.query(Reading)
+                .join(
+                    latest_times,
+                    (Reading.station_id == latest_times.c.station_id)
+                    & (Reading.measured_at == latest_times.c.latest_time),
+                )
+                .all()
+            )
+
+        now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
+        measured = []
+        stale_count = 0
+        latest_times = []
+        for reading in latest_readings:
+            if reading.aqi is None or not reading.measured_at:
+                continue
+            measured_at = reading.measured_at.replace(tzinfo=None) if reading.measured_at.tzinfo else reading.measured_at
+            freshness_minutes = max(0, int((now_naive - measured_at).total_seconds() // 60))
+            latest_times.append(reading.measured_at)
+            if freshness_minutes <= 360:
+                measured.append(reading)
+            if freshness_minutes > 120:
+                stale_count += 1
+
+        avg_aqi = round(sum(r.aqi for r in measured if r.aqi is not None) / max(1, len(measured))) if measured else None
+
+        pollutant_totals = {"PM2.5": 0.0, "PM10": 0.0, "NO2": 0.0}
+        pollutant_counts = {"PM2.5": 0, "PM10": 0, "NO2": 0}
+        for reading in measured:
+            for key, value in (("PM2.5", reading.pm25), ("PM10", reading.pm10), ("NO2", reading.no2)):
+                if value is not None:
+                    pollutant_totals[key] += float(value)
+                    pollutant_counts[key] += 1
+        dominant_pollutant = None
+        if pollutant_counts:
+            available = [key for key in pollutant_counts if pollutant_counts[key] > 0]
+            if available:
+                dominant_pollutant = max(available, key=lambda key: pollutant_totals[key] / pollutant_counts[key])
+
+        wards = db.query(Ward).filter(Ward.city == city).all()
+        station_points = [
+            (next((s.lat for s in stations if s.id == r.station_id), 0),
+             next((s.lon for s in stations if s.id == r.station_id), 0),
+             r.aqi)
+            for r in measured
+            if r.aqi is not None
+        ]
+        ward_values = []
+        for ward in wards:
+            interpolated = idw_interpolate(ward.lat, ward.lon, station_points, power=2.0)
+            if interpolated is not None:
+                ward_values.append({"ward_id": ward.id, "ward_no": ward.ward_no, "ward_name": ward.name, "lat": ward.lat, "lon": ward.lon, "aqi": round(interpolated)})
+
+        peak_ward = max(ward_values, key=lambda ward: ward["aqi"]) if ward_values else None
+        cleanest_ward = min(ward_values, key=lambda ward: ward["aqi"]) if ward_values else None
+
+        weather = (
+            db.query(Weather)
+            .filter(Weather.city == city, Weather.is_forecast.is_(False))
+            .order_by(Weather.recorded_at.desc())
+            .first()
+        )
+
+        latest_timestamp = max(latest_times) if latest_times else None
+        forecast_outlook = []
+        cleanest_window = None
+        try:
+            from app.services.realtime_feeds import fetch_city_timeline
+
+            for offset in (6, 12, 24):
+                snapshot = fetch_city_timeline(city=city, offset_hours=offset, db=db)
+                wards_snapshot = snapshot.get("wards", [])
+                values = [float(point["aqi"]) for point in wards_snapshot if point.get("aqi") is not None]
+                if values:
+                    forecast_outlook.append({
+                        "horizon_hours": offset,
+                        "avg_aqi": round(sum(values) / len(values)),
+                        "source": snapshot.get("source", "unavailable"),
+                    })
+            if forecast_outlook:
+                cleanest = min(forecast_outlook, key=lambda point: point["avg_aqi"])
+                cleanest_window = {
+                    "horizon_hours": cleanest["horizon_hours"],
+                    "avg_aqi": cleanest["avg_aqi"],
+                    "source": cleanest["source"],
+                }
+        except Exception:
+            forecast_outlook = []
+            cleanest_window = None
+
+        if avg_aqi is None:
+            provenance = "unavailable"
+        elif stale_count == len(measured) and measured:
+            provenance = "stale"
+        else:
+            provenance = "measured"
+
+        cities[city] = {
+            "city": city,
+            "avg_aqi": avg_aqi,
+            "category": aqi_to_category(avg_aqi) if avg_aqi is not None else "Unavailable",
+            "dominant_pollutant": dominant_pollutant,
+            "active_station_count": len(stations),
+            "measured_station_count": len(measured),
+            "stale_station_count": stale_count,
+            "peak_ward": peak_ward,
+            "cleanest_ward": cleanest_ward,
+            "search_wards": ward_values,
+            "wind_speed": weather.wind_speed if weather else None,
+            "wind_dir": weather.wind_dir if weather else None,
+            "weather_source": "open_meteo_proxy" if weather else "unavailable",
+            "measured_at": latest_timestamp.isoformat() if latest_timestamp else None,
+            "provenance": provenance,
+            "forecast_outlook": forecast_outlook,
+            "cleanest_window": cleanest_window,
+        }
+
+    result = {"cities": cities, "generated_at": datetime.now(timezone.utc).isoformat()}
+    _AQI_CACHE[cache_key] = (time.monotonic() + _AQI_CACHE_TTL_SEC, result)
+    return result
+
+
 @router.get("/aqi/heatmap")
 def get_aqi_heatmap(
     response: Response,
@@ -236,6 +387,8 @@ def get_aqi_heatmap(
                 lon=ward.lon,
                 aqi=aqi,
                 category=aqi_to_category(aqi) if aqi is not None else "Unavailable",
+                population=ward.population,
+                svi_index=ward.svi_index,
                 measured_at=latest_ts,
                 source=hm_src,
                 source_type=hm_src_type,

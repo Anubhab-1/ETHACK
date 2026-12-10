@@ -16,6 +16,7 @@ import { TimelineScrubber } from "@/components/TimelineScrubber";
 import { SpatialCopilotBar } from "@/components/SpatialCopilotBar";
 import { ProvenanceBadge } from "@/components/ProvenanceBadge";
 import { MapLayersPanel } from "@/components/dashboard/MapLayersPanel";
+import type { WardViewMode } from "@/components/AetherMap";
 import { PolicySimulatorDrawer, POLICY_SCENARIOS, PolicyScenarioPreset } from "@/components/dashboard/PolicySimulatorDrawer";
 import { WardIntelligenceDrawer } from "@/components/dashboard/WardIntelligenceDrawer";
 import { BottomSheet } from "@/components/BottomSheet";
@@ -155,6 +156,7 @@ export default function DashboardPage() {
   const [commuteModalOpen, setCommuteModalOpen] = useState(false);
   const [activeCommuteRoute, setActiveCommuteRoute] = useState<{ waypoints: Array<[number, number]>; color: string } | null>(null);
   const [showHotspots, setShowHotspots] = useState(false);
+  const [wardViewMode, setWardViewMode] = useState<WardViewMode>("field");
 
   // AI Strategic Executive Briefing
   const [briefingText, setBriefingText] = useState("");
@@ -940,6 +942,7 @@ export default function DashboardPage() {
                   heatmapData={simulatedHeatmapData}
                   onWardClick={handleWardClick}
                   selectedWardId={selectedWard?.id}
+                  wardViewMode={wardViewMode}
                   city={city}
                   showWind={showWind}
                   windSpeed={windSpeed}
@@ -968,45 +971,174 @@ export default function DashboardPage() {
               </>
             )}
 
-            {/* Interactive 48h to 72h Timeline Scrubber */}
+            {/* Unified Non-Overlapping Desktop HUD Row + Timeline Scrubber */}
             {!loading && (
               <>
-                <SpatialCopilotBar
-                  city={city}
-                  heatmapData={simulatedHeatmapData}
-                  cityAvgAQI={
-                    timelineOffset !== 0 || hasActiveSimulation
-                      ? Math.round(
-                          simulatedHeatmapData.reduce((s, w) => s + (w.aqi ?? 0), 0) /
-                            Math.max(1, simulatedHeatmapData.length)
-                        )
-                      : cityAvgAQI
-                  }
-                  windSpeed={windSpeed}
-                  windDir={windDir}
-                  cleanCanvas={cleanCanvas}
-                  onToggleCleanCanvas={() => {
-                    setCleanCanvas((prev) => {
-                      const next = !prev;
-                      if (next) setSidebarOpen(false);
-                      return next;
-                    });
-                  }}
-                  onFlyToWard={(ward) => {
-                    setFlyToTarget({ lat: ward.lat, lon: ward.lon, zoom: 14, key: Date.now() });
-                    void handleWardClick(ward.ward_id);
-                  }}
-                  onToggleLayers={(patch) => {
-                    if (typeof patch.showWind === "boolean") setShowWind(patch.showWind);
-                    if (typeof patch.showHotspots === "boolean") setShowHotspots(patch.showHotspots);
-                    if (typeof patch.showSatellite === "boolean") setShowSatellite(patch.showSatellite);
-                    if (typeof patch.showCitizenReports === "boolean") setShowCitizenReports(patch.showCitizenReports);
-                    if (typeof patch.showRoute === "boolean") setShowRoute(patch.showRoute);
-                  }}
-                  onJumpTimeline={(offsetHours) => setTimelineOffset(offsetHours)}
-                  onOpenCommuteModal={() => setCommuteModalOpen(true)}
-                  onOpenCommittee={selectedWard ? () => setCommitteeOpen(true) : undefined}
-                />
+                <div className="hidden md:flex absolute top-3 inset-x-3 z-[820] items-start justify-between gap-3 pointer-events-none">
+                  {/* Left: Tactical Deck */}
+                  <div className="shrink-0 max-h-[calc(100vh-14.5rem)] overflow-y-auto pr-1 pointer-events-auto">
+                    {!cleanCanvas && (
+                      <MapLayersPanel
+                        city={city}
+                        minimized={controlsMinimized}
+                        onToggleMinimize={() => setControlsMinimized(!controlsMinimized)}
+                        wardViewMode={wardViewMode}
+                        onChangeWardViewMode={setWardViewMode}
+                        showWind={showWind}
+                        onToggleWind={setShowWind}
+                        windDir={windDir}
+                        onChangeWindDir={(val) => {
+                          setWindDir(val);
+                          setIsWindOverridden(true);
+                        }}
+                        windSpeed={windSpeed}
+                        onChangeWindSpeed={(val) => {
+                          setWindSpeed(val);
+                          setIsWindOverridden(true);
+                        }}
+                        isWindOverridden={isWindOverridden}
+                        onResetWind={handleResetWind}
+                        showCitizenReports={showCitizenReports}
+                        onToggleCitizenReports={setShowCitizenReports}
+                        showSatellite={showSatellite}
+                        onToggleSatellite={setShowSatellite}
+                        scanning={scanning}
+                        onRunTelemetryScan={() => {
+                          setScanning(true);
+                          setShowDownlinkHUD(false);
+                          setTimeout(() => {
+                            setScanning(false);
+                            setShowDownlinkHUD(true);
+                          }, 2500);
+                        }}
+                        showRoute={showRoute}
+                        onToggleRoute={setShowRoute}
+                        hasSelectedWard={!!selectedWard}
+                        showHotspots={showHotspots}
+                        onToggleHotspots={setShowHotspots}
+                        onOpenCommuteModal={() => setCommuteModalOpen(true)}
+                        hasCommuteRoute={!!activeCommuteRoute}
+                        onClearCommuteRoute={() => setActiveCommuteRoute(null)}
+                        onToggleCalibration={() => {
+                          setCalibrationOpen(!calibrationOpen);
+                          setBriefingOpen(false);
+                          setDiagnosticsOpen(false);
+                        }}
+                        heatmapData={simulatedHeatmapData}
+                        selectedWardId={selectedWard?.id ?? null}
+                        onSelectWard={(ward) => {
+                          setFlyToTarget({ lat: ward.lat, lon: ward.lon, zoom: 14, key: Date.now() });
+                          void handleWardClick(ward.ward_id);
+                        }}
+                      />
+                    )}
+                  </div>
+
+                  {/* Center: Spatial Copilot */}
+                  <div className="flex-1 min-w-0 flex justify-center">
+                    <SpatialCopilotBar
+                      inline
+                      city={city}
+                      heatmapData={simulatedHeatmapData}
+                      cityAvgAQI={
+                        timelineOffset !== 0 || hasActiveSimulation
+                          ? Math.round(
+                              simulatedHeatmapData.reduce((s, w) => s + (w.aqi ?? 0), 0) /
+                                Math.max(1, simulatedHeatmapData.length)
+                            )
+                          : cityAvgAQI
+                      }
+                      windSpeed={windSpeed}
+                      windDir={windDir}
+                      cleanCanvas={cleanCanvas}
+                      onToggleCleanCanvas={() => {
+                        setCleanCanvas((prev) => {
+                          const next = !prev;
+                          if (next) setSidebarOpen(false);
+                          return next;
+                        });
+                      }}
+                      onFlyToWard={(ward) => {
+                        setFlyToTarget({ lat: ward.lat, lon: ward.lon, zoom: 14, key: Date.now() });
+                        void handleWardClick(ward.ward_id);
+                      }}
+                      onToggleLayers={(patch) => {
+                        if (typeof patch.showWind === "boolean") setShowWind(patch.showWind);
+                        if (typeof patch.showHotspots === "boolean") setShowHotspots(patch.showHotspots);
+                        if (typeof patch.showSatellite === "boolean") setShowSatellite(patch.showSatellite);
+                        if (typeof patch.showCitizenReports === "boolean") setShowCitizenReports(patch.showCitizenReports);
+                        if (typeof patch.showRoute === "boolean") setShowRoute(patch.showRoute);
+                      }}
+                      onJumpTimeline={(offsetHours) => setTimelineOffset(offsetHours)}
+                      onOpenCommuteModal={() => setCommuteModalOpen(true)}
+                      onOpenCommittee={selectedWard ? () => setCommitteeOpen(true) : undefined}
+                    />
+                  </div>
+
+                  {/* Right: Telemetry Status + Policy Simulator */}
+                  <div className="shrink-0 flex flex-col items-end gap-2">
+                    <div className="flex items-center gap-2 rounded-full px-3.5 py-1.5 bg-white/88 dark:bg-[#091020]/84 backdrop-blur-2xl border border-slate-900/12 dark:border-white/[0.14] shadow-xl text-[11px] font-mono text-slate-700 dark:text-[#CBD5E1] pointer-events-auto">
+                      <span className={`w-1.5 h-1.5 rounded-full ${usingMock ? "bg-amber-500" : "bg-emerald-500 animate-pulse"}`} />
+                      {usingMock && (
+                        <span className="text-amber-700 dark:text-amber-300 font-semibold">Demo data ·</span>
+                      )}
+                      <span>{liveData.length} stations · {heatmapData.length} wards</span>
+                      {weatherData && (
+                        <>
+                          <span className="opacity-40">·</span>
+                          <span>{weatherData.temp_c}°C</span>
+                        </>
+                      )}
+                      {lastUpdated && (
+                        <>
+                          <span className="opacity-40">·</span>
+                          <span className="text-slate-500 dark:text-[#9AA6B8]">
+                            {lastUpdated.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
+                          </span>
+                        </>
+                      )}
+                      {showDownlinkHUD && (
+                        <>
+                          <span className="opacity-40">·</span>
+                          <span className="text-amber-500 font-semibold">S5P Downlink</span>
+                        </>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setPolicyDrawerOpen((v) => !v)}
+                      className={`pointer-events-auto flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border shadow-xl text-xs font-bold transition-all cursor-pointer ${
+                        policyDrawerOpen || hasActiveSimulation
+                          ? "bg-gradient-to-r from-amber-400 to-orange-500 text-[#1A0F00] border-amber-300"
+                          : "bg-white/88 dark:bg-[#091020]/84 backdrop-blur-2xl border-slate-900/12 dark:border-white/[0.14] text-slate-900 dark:text-white hover:border-amber-400/50"
+                      }`}
+                    >
+                      <Sliders className="w-3.5 h-3.5" />
+                      <span>Policy Simulator</span>
+                      {hasActiveSimulation && costBenefits && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-black/20 text-[10px] font-mono">
+                          -{costBenefits.aqiDrop.toFixed(0)} AQI
+                        </span>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Mobile Policy Simulator Pill */}
+                <button
+                  type="button"
+                  onClick={() => setPolicyDrawerOpen((v) => !v)}
+                  className={`md:hidden absolute top-3 right-3 z-[820] flex items-center gap-1.5 px-3 py-1.5 rounded-full border shadow-xl text-xs font-bold transition-all cursor-pointer pointer-events-auto ${
+                    policyDrawerOpen || hasActiveSimulation
+                      ? "bg-gradient-to-r from-amber-400 to-orange-500 text-[#1A0F00] border-amber-300"
+                      : "bg-white/88 dark:bg-[#091020]/84 backdrop-blur-2xl border-slate-900/12 dark:border-white/[0.14] text-slate-900 dark:text-white"
+                  }`}
+                >
+                  <Sliders className="w-3.5 h-3.5" />
+                  <span>Policy Simulator</span>
+                </button>
+
                 <TimelineScrubber
                   currentOffset={timelineOffset}
                   onChangeOffset={setTimelineOffset}
@@ -1016,37 +1148,6 @@ export default function DashboardPage() {
                   forecastPoints={activeForecastPoints}
                 />
               </>
-            )}
-
-
-
-            {/* Single Compact Status Pill */}
-            {!loading && (
-              <div className="hidden sm:flex items-center gap-2 absolute top-3 right-3 z-[800] rounded-full px-3 py-1.5 bg-surface-2/95 backdrop-blur-md border border-border-subtle shadow-md text-[11px] font-mono text-text-secondary pointer-events-none">
-                <span className={`w-1.5 h-1.5 rounded-full ${usingMock ? "bg-amber-500" : "bg-emerald-500 animate-pulse"}`} />
-                {usingMock && (
-                  <span className="text-amber-700 dark:text-amber-300 font-semibold">Demo data · live feed unavailable ·</span>
-                )}
-                <span>{liveData.length} stations · {heatmapData.length} wards</span>
-                {weatherData && (
-                  <>
-                    <span className="text-border-hover">·</span>
-                    <span>{weatherData.temp_c}°C</span>
-                  </>
-                )}
-                {lastUpdated && (
-                  <>
-                    <span className="text-border-hover">·</span>
-                    <span className="text-text-muted">{lastUpdated.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}</span>
-                  </>
-                )}
-                {showDownlinkHUD && (
-                  <>
-                    <span className="text-border-hover">·</span>
-                    <span className="text-orange-500 font-semibold">S5P Downlink</span>
-                  </>
-                )}
-              </div>
             )}
 
 
@@ -1110,27 +1211,9 @@ export default function DashboardPage() {
             )}
 
 
-            {/* Live Policy Simulator Trigger & Floating Drawer */}
+            {/* Live Policy Simulator Floating Drawer */}
             {!loading && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setPolicyDrawerOpen((v) => !v)}
-                  className={`absolute top-3 right-3 sm:top-13 sm:right-3 z-[820] flex items-center gap-1.5 px-3 py-1.5 rounded-full border shadow-xl text-xs font-bold transition-all cursor-pointer pointer-events-auto ${
-                    policyDrawerOpen || hasActiveSimulation
-                      ? "bg-orange-500 text-white border-orange-400"
-                      : "bg-surface-2/95 backdrop-blur-md border-border-subtle text-text-primary hover:border-orange-500/40"
-                  }`}
-                >
-                  <Sliders className="w-3.5 h-3.5" />
-                  <span>Policy Simulator</span>
-                  {hasActiveSimulation && costBenefits && (
-                    <span className="px-1.5 py-0.5 rounded-full bg-black/25 text-[10px] font-mono">
-                      -{costBenefits.aqiDrop.toFixed(0)} AQI
-                    </span>
-                  )}
-                </button>
-                <PolicySimulatorDrawer
+              <PolicySimulatorDrawer
                   open={policyDrawerOpen}
                   onClose={() => setPolicyDrawerOpen(false)}
                   wardName={selectedWard?.name}
@@ -1157,7 +1240,6 @@ export default function DashboardPage() {
                     }
                   }}
                 />
-              </>
             )}
 
             {/* Mobile Layers Floating Pill (< 768px, anchored to map container) */}
@@ -1177,8 +1259,11 @@ export default function DashboardPage() {
             >
               <div className="space-y-3">
                 <MapLayersPanel
+                  city={city}
                   minimized={false}
                   onToggleMinimize={() => { }}
+                  wardViewMode={wardViewMode}
+                  onChangeWardViewMode={setWardViewMode}
                   showWind={showWind}
                   onToggleWind={setShowWind}
                   windDir={windDir}
@@ -1224,6 +1309,14 @@ export default function DashboardPage() {
                     setBriefingOpen(false);
                     setDiagnosticsOpen(false);
                   }}
+                  heatmapData={simulatedHeatmapData}
+                  selectedWardId={selectedWard?.id ?? null}
+                  onSelectWard={(ward) => {
+                    setMobileLayersOpen(false);
+                    setFlyToTarget({ lat: ward.lat, lon: ward.lon, zoom: 14, key: Date.now() });
+                    void handleWardClick(ward.ward_id);
+                  }}
+                  showLegend={false}
                 />
                 <div className="rounded-xl p-3 border border-border-subtle bg-surface-elevated text-[10px] text-text-secondary space-y-2">
                   <p className="font-bold text-[9px] uppercase tracking-wider text-orange-500">CPCB AQI Scale</p>
@@ -1239,72 +1332,7 @@ export default function DashboardPage() {
               </div>
             </BottomSheet>
 
-            {/* Desktop Left Side Info Column (>= 768px) */}
-            {!cleanCanvas && (
-            <div className="hidden md:flex absolute top-3 left-3 z-[800] max-w-[calc(100vw-24px)] max-h-[calc(100%-8rem)] overflow-y-auto pr-1 flex-col items-start gap-3 pointer-events-auto">
-
-              {/* Floating Weather/Map Layer Control Panel */}
-              <MapLayersPanel
-                minimized={controlsMinimized}
-                onToggleMinimize={() => setControlsMinimized(!controlsMinimized)}
-                showWind={showWind}
-                onToggleWind={setShowWind}
-                windDir={windDir}
-                onChangeWindDir={(val) => {
-                  setWindDir(val);
-                  setIsWindOverridden(true);
-                }}
-                windSpeed={windSpeed}
-                onChangeWindSpeed={(val) => {
-                  setWindSpeed(val);
-                  setIsWindOverridden(true);
-                }}
-                isWindOverridden={isWindOverridden}
-                onResetWind={handleResetWind}
-                showCitizenReports={showCitizenReports}
-                onToggleCitizenReports={setShowCitizenReports}
-                showSatellite={showSatellite}
-                onToggleSatellite={setShowSatellite}
-                scanning={scanning}
-                onRunTelemetryScan={() => {
-                  setScanning(true);
-                  setShowDownlinkHUD(false);
-                  setTimeout(() => {
-                    setScanning(false);
-                    setShowDownlinkHUD(true);
-                  }, 2500);
-                }}
-                showRoute={showRoute}
-                onToggleRoute={setShowRoute}
-                hasSelectedWard={!!selectedWard}
-                showHotspots={showHotspots}
-                onToggleHotspots={setShowHotspots}
-                onOpenCommuteModal={() => setCommuteModalOpen(true)}
-                hasCommuteRoute={!!activeCommuteRoute}
-                onClearCommuteRoute={() => setActiveCommuteRoute(null)}
-                onToggleCalibration={() => {
-                  setCalibrationOpen(!calibrationOpen);
-                  setBriefingOpen(false);
-                  setDiagnosticsOpen(false);
-                }}
-              />
-
-              <div className="flex flex-col sm:flex-row items-end gap-3">
-                {/* CPCB AQI Scale Panel */}
-                <div className="rounded-xl p-3 w-56 flex-none border border-border-subtle shadow-lg bg-surface-2/95 backdrop-blur-md text-[10px] text-text-secondary space-y-2">
-                  <p className="font-bold text-[9px] uppercase tracking-wider text-orange-500">CPCB AQI Scale</p>
-                  <div className="grid grid-cols-2 gap-x-2.5 gap-y-1.5">
-                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#00e400] flex-none" />0–50 Good</span>
-                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#92d050] flex-none" />51–100 Satis.</span>
-                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#ffff00] flex-none" />101–200 Mod.</span>
-                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#ff7e00] flex-none" />201–300 Poor</span>
-                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#ff0000] flex-none" />301–400 V.Poor</span>
-                    <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-[#7e0023] flex-none" />401+ Severe</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-            )}
+            {/* Desktop Left Side Info Column handled cleanly inside top HUD flex row */}
           </div>
 
           {/* ── Intelligence Side Panel (Docked Desktop / Bottom Sheet Mobile) ── */}
@@ -1315,7 +1343,15 @@ export default function DashboardPage() {
             wardLoading={wardLoading}
             wardError={wardError}
             selectedWard={selectedWard}
+            heatmapData={simulatedHeatmapData}
             liveData={liveData}
+            onSelectWard={(wardId) => {
+              const target = simulatedHeatmapData.find((w) => w.ward_id === wardId);
+              if (target) {
+                setFlyToTarget({ lat: target.lat, lon: target.lon, zoom: 14, key: Date.now() });
+              }
+              void handleWardClick(wardId);
+            }}
             dataSources={dataSources}
             attribution={attribution}
             forecast={forecast}

@@ -1,6 +1,6 @@
 import { Fragment } from "react";
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono, Plus_Jakarta_Sans, Noto_Sans_Bengali, Noto_Sans_Devanagari } from "next/font/google";
+import { Inter, JetBrains_Mono, Plus_Jakarta_Sans, Playfair_Display, Noto_Sans_Bengali, Noto_Sans_Devanagari } from "next/font/google";
 import Script from "next/script";
 import { AetherProvider } from "@/lib/AetherContext";
 import { AuthProvider } from "@/lib/AuthContext";
@@ -35,6 +35,13 @@ const plusJakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
   variable: "--font-plus-jakarta",
   weight: ["500", "600", "700", "800"],
+  display: "swap",
+});
+
+const playfairDisplay = Playfair_Display({
+  subsets: ["latin"],
+  variable: "--font-serif",
+  weight: ["500", "600", "700"],
   display: "swap",
 });
 
@@ -85,7 +92,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${plusJakarta.variable} ${jetbrainsMono.variable} ${notoBengali.variable} ${notoDevanagari.variable}`}
+      className={`${inter.variable} ${plusJakarta.variable} ${playfairDisplay.variable} ${jetbrainsMono.variable} ${notoBengali.variable} ${notoDevanagari.variable}`}
       data-scroll-behavior="smooth"
       suppressHydrationWarning
     >
