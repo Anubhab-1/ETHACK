@@ -7,7 +7,9 @@ RUN npm install --no-audit --no-fund
 
 COPY . .
 
-ENV NEXT_PUBLIC_API_URL=http://localhost:8000
+ARG AETHER_BACKEND_URL=http://backend:8000
+ENV AETHER_BACKEND_URL=${AETHER_BACKEND_URL}
+ENV NEXT_PUBLIC_API_URL=""
 ENV PORT=3000
 ENV NODE_OPTIONS="--max-old-space-size=4096"
 

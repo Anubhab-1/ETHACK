@@ -86,6 +86,9 @@ async def lifespan(app: FastAPI):
 
             if _get_redis() is None:
                 raise RuntimeError("Redis connection is required in production for rate limiting.")
+            from app.scripts.bootstrap import run_bootstrap
+
+            run_bootstrap(include_mock_reports=False)
 
         from app.database import SessionLocal
         import threading
