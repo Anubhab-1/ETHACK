@@ -16,12 +16,17 @@ try {
   await page.fill('input[type="email"]', ADMIN_EMAIL);
   await page.fill('input[type="password"]', ADMIN_PASSWORD);
   await page.click('button[type="submit"]');
-  await page.waitForTimeout(1500);
+  await page.waitForURL((url) => !url.pathname.includes("/login"), { timeout: 10000 }).catch(() => {});
 
   // 2. Account & Sessions page
   await page.goto(`${BASE_URL}/account`, { waitUntil: "domcontentloaded", timeout: 20000 });
-  const accountText = await page.textContent("main");
-  if (!accountText || !accountText.includes(ADMIN_EMAIL)) {
+  try {
+    await page.waitForFunction(
+      (email) => (document.querySelector("main")?.textContent || "").includes(email),
+      ADMIN_EMAIL,
+      { timeout: 10000 }
+    );
+  } catch {
     failures.push("/account: authenticated user email not rendered");
   }
 
@@ -57,6 +62,44 @@ try {
   const adminText = await page.textContent("main");
   if (!adminText || !adminText.includes("Admin")) {
     failures.push("/admin: Admin observability page failed to render");
+  }
+
+  // 7. Landing Anywhere AQI lookup ("Bengaluru")
+  await page.goto(`${BASE_URL}/`, { waitUntil: "domcontentloaded", timeout: 20000 });
+  await page.fill("#landing-ward-search", "Bengaluru");
+  await page.press("#landing-ward-search", "Enter");
+  try {
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[aria-label="Global city air quality lookup result"]')
+          ?.textContent?.includes("Bengaluru"),
+      { timeout: 15000 }
+    );
+  } catch {
+    failures.push("/: Anywhere AQI lookup for Bengaluru did not render result card");
+  }
+
+  // 8. Citizen Pinned Global Cities + Test Digest
+  await page.goto(`${BASE_URL}/citizen`, { waitUntil: "domcontentloaded", timeout: 20000 });
+  const pinPreset = page.locator("button:has-text('+ Bengaluru')");
+  if (await pinPreset.count()) {
+    await pinPreset.click();
+    try {
+      await page.locator("button[aria-label='Unpin Bengaluru']").waitFor({ timeout: 15000 });
+    } catch {
+      failures.push("/citizen: Pinned Global Cities did not pin Bengaluru");
+    }
+  }
+  await page.getByRole("button", { name: /AQI Alerts/i }).click();
+  await page.getByRole("button", { name: /Send Test Digest Now/i }).click();
+  try {
+    await page.waitForFunction(
+      () => document.body.innerText.includes("Digest queued"),
+      { timeout: 10000 }
+    );
+  } catch {
+    failures.push("/citizen: Send Test Digest Now did not queue digest");
   }
 } finally {
   await context.close();

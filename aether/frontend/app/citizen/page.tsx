@@ -410,10 +410,10 @@ export default function CitizenHubPage() {
             </select>
             {(
               [
-                { id: "exposure", label: "Exposure & Routes", icon: Footprints },
-                { id: "reports", label: "Report & Feed", icon: FileText },
-                { id: "alerts", label: "AQI Alerts", icon: Bell },
-                { id: "advisory", label: "Advisory AI", icon: MessageSquare },
+                { id: "exposure", label: t.tabExposure, icon: Footprints },
+                { id: "reports", label: t.tabReports, icon: FileText },
+                { id: "alerts", label: t.tabAlerts, icon: Bell },
+                { id: "advisory", label: t.tabAdvisory, icon: MessageSquare },
               ] as const
             ).map((item) => {
               const Icon = item.icon;
@@ -439,8 +439,8 @@ export default function CitizenHubPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Globe className="w-4 h-4 text-sky-400" />
-              <span className="text-xs font-bold text-text-primary">Pinned Global Cities</span>
-              <span className="text-[11px] text-text-muted">Live Copernicus CAMS AQI anywhere</span>
+              <span className="text-xs font-bold text-text-primary">{t.pinnedTitle}</span>
+              <span className="text-[11px] text-text-muted">{t.pinnedSubtitle}</span>
             </div>
             <form
               onSubmit={(e) => {
@@ -849,7 +849,7 @@ export default function CitizenHubPage() {
             onSubmit={handleSubscribe}
             className="max-w-lg p-6 rounded-2xl surface-card space-y-4"
           >
-            <h2 className="text-base font-bold text-text-primary">Subscribe to Hyperlocal AQI Alerts</h2>
+            <h2 className="text-base font-bold text-text-primary">{t.alertsTitle}</h2>
             <p className="text-xs text-text-muted">
               Get notified when your ward crosses safe thresholds in {city}.
             </p>
@@ -909,7 +909,7 @@ export default function CitizenHubPage() {
                 className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-border-subtle bg-surface-elevated hover:border-border-hover text-xs font-semibold text-text-primary cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5 text-sky-400" />
-                <span>Send Test Digest Now</span>
+                <span>{t.testDigestBtn}</span>
               </button>
             </div>
             <p className="text-[11px] text-text-muted">
