@@ -93,6 +93,35 @@ async def lifespan(app: FastAPI):
         from app.database import SessionLocal
         import threading
 
+        # Optional env-driven bootstrap admin for fresh cloud deployments
+        boot_email = (os.environ.get("AETHER_BOOTSTRAP_ADMIN_EMAIL") or "").strip().lower()
+        boot_password = os.environ.get("AETHER_BOOTSTRAP_ADMIN_PASSWORD") or ""
+        boot_name = (os.environ.get("AETHER_BOOTSTRAP_ADMIN_NAME") or "AETHER Administrator").strip()
+        if boot_email and len(boot_password) >= 8:
+            adm_db = SessionLocal()
+            try:
+                from app.models import User
+                from app.api.auth import hash_password
+
+                if not adm_db.query(User).filter(User.email == boot_email).first():
+                    adm_db.add(
+                        User(
+                            email=boot_email,
+                            name=boot_name,
+                            password_hash=hash_password(boot_password),
+                            role="admin",
+                            is_active=True,
+                            email_verified=True,
+                        )
+                    )
+                    adm_db.commit()
+                    logger.info("Bootstrapped initial admin account from env for %s", boot_email)
+            except Exception as adm_exc:
+                adm_db.rollback()
+                logger.warning("Admin bootstrap skipped: %s", adm_exc)
+            finally:
+                adm_db.close()
+
         def _bg_refresh():
             bg_db = SessionLocal()
             try:

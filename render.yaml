@@ -1,68 +1,72 @@
-# Render Blueprint — AETHER Platform (Staging / Production)
-# Docs: https://render.com/docs/blueprint-spec
-
-databases:
-  - name: aether-db
-    databaseName: aether_db
-    user: aether_user
-    plan: starter
-
 services:
-  # ── Redis Cache & Distributed Locks ─────────────────────────────────────────
-  - type: redis
-    name: aether-redis
-    plan: starter
-    ipAllowList: []
-
-  # ── FastAPI Backend ─────────────────────────────────────────────────────────
   - type: web
     name: aether-backend
     runtime: docker
-    rootDir: aether/backend
-    dockerfilePath: ./Dockerfile
-    plan: starter
-    preDeployCommand: alembic upgrade head
+    dockerfilePath: ./aether/backend/Dockerfile
+    dockerContext: ./aether/backend
     healthCheckPath: /api/health/ready
+    preDeployCommand: alembic upgrade head
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     envVars:
-      - key: DATABASE_URL
-        fromDatabase:
-          name: aether-db
-          property: connectionString
-      - key: REDIS_URL
-        fromService:
-          type: redis
-          name: aether-redis
-          property: connectionString
-      - key: DEFAULT_CITY
-        value: Kolkata
       - key: APP_ENV
         value: production
       - key: LOG_FORMAT
         value: json
       - key: AETHER_COOKIE_SECURE
         value: "true"
+      - key: AETHER_AUTH_REQUIRED
+        value: "true"
       - key: AETHER_JWT_SECRET
         generateValue: true
-      - key: SENTRY_ERROR_SAMPLE_RATE
-        value: "1.0"
-      - key: SENTRY_TRACES_SAMPLE_RATE
-        value: "0.1"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: aether-postgres
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: aether-redis
+          property: connectionString
+      - key: WAQI_TOKEN
+        sync: false
       - key: ALLOWED_ORIGINS
-        value: https://ethack-weld.vercel.app,http://localhost:3000
+        sync: false
+      - key: AETHER_BOOTSTRAP_ADMIN_EMAIL
+        sync: false
+      - key: AETHER_BOOTSTRAP_ADMIN_PASSWORD
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM_EMAIL
+        sync: false
 
-  # ── Next.js Frontend ────────────────────────────────────────────────────────
   - type: web
     name: aether-frontend
     runtime: docker
-    rootDir: aether/frontend
-    dockerfilePath: ./Dockerfile
-    plan: starter
-    healthCheckPath: /
+    dockerfilePath: ./aether/frontend/Dockerfile
+    dockerContext: ./aether/frontend
     envVars:
-      - key: AETHER_BACKEND_URL
-        fromService:
-          type: web
-          name: aether-backend
-          property: hostport
       - key: PORT
         value: "3000"
+      - key: AETHER_BACKEND_URL
+        sync: false
+      - key: NEXT_PUBLIC_API_URL
+        value: ""
+
+  - type: redis
+    name: aether-redis
+    ipAllowList: []
+    maxmemoryPolicy: allkeys-lru
+
+databases:
+  - name: aether-postgres
+    databaseName: aether_national
+    user: aether

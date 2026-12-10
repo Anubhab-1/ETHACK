@@ -48,7 +48,7 @@ try {
   }
 
   // 5. Analytics Ward Scorecard tab
-  await page.goto(`${BASE_URL}/analytics`, { waitUntil: "domcontentloaded", timeout: 20000 });
+  await page.goto(`${BASE_URL}/analytics`, { waitUntil: "networkidle", timeout: 20000 });
   await page.getByRole("button", { name: /Ward Scorecard/i }).click();
   try {
     await page.waitForFunction(

@@ -52,6 +52,9 @@ export function PublicFooter() {
               <Link href="/about" className="text-slate-700 dark:text-[#CBD5E1] hover:text-amber-600 dark:hover:text-amber-300 transition-colors">
                 About &amp; Methodology
               </Link>
+              <Link href="/privacy" className="text-slate-700 dark:text-[#CBD5E1] hover:text-amber-600 dark:hover:text-amber-300 transition-colors">
+                Privacy &amp; Data
+              </Link>
             </div>
           </div>
 

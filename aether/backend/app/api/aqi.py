@@ -21,6 +21,8 @@ router = APIRouter()
 
 _AQI_CACHE: dict[tuple[str, str], tuple[float, Any]] = {}
 _AQI_CACHE_TTL_SEC = 30.0
+_ANYWHERE_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+_ANYWHERE_CACHE_TTL_SEC = 300.0
 
 
 def clear_aqi_cache() -> None:
@@ -697,6 +699,15 @@ def get_anywhere_aqi(
     resolved_lon = lon
     location_name = (label or "").strip()
 
+    cache_key = (
+        f"q:{q.strip().lower()}"
+        if resolved_lat is None or resolved_lon is None
+        else f"ll:{round(resolved_lat, 2)}:{round(resolved_lon, 2)}"
+    )
+    cached_entry = _ANYWHERE_CACHE.get(cache_key)
+    if cached_entry and (time.time() - cached_entry[0]) < _ANYWHERE_CACHE_TTL_SEC:
+        return cached_entry[1]
+
     if resolved_lat is None or resolved_lon is None:
         if not q or not q.strip():
             raise HTTPException(status_code=400, detail="Provide either 'q' or both 'lat' and 'lon'.")
@@ -704,7 +715,7 @@ def get_anywhere_aqi(
             geo_resp = http_requests.get(
                 "https://geocoding-api.open-meteo.com/v1/search",
                 params={"name": q.strip(), "count": 1, "language": "en", "format": "json"},
-                timeout=8,
+                timeout=6,
             )
             geo_resp.raise_for_status()
             results = geo_resp.json().get("results") or []
@@ -721,8 +732,10 @@ def get_anywhere_aqi(
     elif not location_name:
         location_name = f"{resolved_lat:.2f}°, {resolved_lon:.2f}°"
 
-    try:
-        aq_resp = http_requests.get(
+    from concurrent.futures import ThreadPoolExecutor
+
+    def _fetch_aq():
+        r = http_requests.get(
             "https://air-quality-api.open-meteo.com/v1/air-quality",
             params={
                 "latitude": resolved_lat,
@@ -732,10 +745,40 @@ def get_anywhere_aqi(
                 "forecast_days": 1,
                 "timezone": "auto",
             },
-            timeout=8,
+            timeout=6,
         )
-        aq_resp.raise_for_status()
-        aq_json = aq_resp.json()
+        r.raise_for_status()
+        return r.json()
+
+    def _fetch_weather():
+        try:
+            r = http_requests.get(
+                "https://api.open-meteo.com/v1/forecast",
+                params={
+                    "latitude": resolved_lat,
+                    "longitude": resolved_lon,
+                    "current": "temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m",
+                },
+                timeout=5,
+            )
+            if r.ok:
+                wc = r.json().get("current") or {}
+                return {
+                    "temp_c": wc.get("temperature_2m"),
+                    "humidity": wc.get("relative_humidity_2m"),
+                    "wind_speed": wc.get("wind_speed_10m"),
+                    "wind_dir": wc.get("wind_direction_10m"),
+                }
+        except Exception:
+            pass
+        return None
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            aq_future = pool.submit(_fetch_aq)
+            w_future = pool.submit(_fetch_weather)
+            aq_json = aq_future.result()
+            weather_data = w_future.result()
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Air quality service unavailable: {exc}")
 
@@ -781,29 +824,7 @@ def get_anywhere_aqi(
                 "pm25": round(p25, 1) if p25 is not None else None,
             })
 
-    weather_data = None
-    try:
-        w_resp = http_requests.get(
-            "https://api.open-meteo.com/v1/forecast",
-            params={
-                "latitude": resolved_lat,
-                "longitude": resolved_lon,
-                "current": "temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m",
-            },
-            timeout=6,
-        )
-        if w_resp.ok:
-            wc = w_resp.json().get("current") or {}
-            weather_data = {
-                "temp_c": wc.get("temperature_2m"),
-                "humidity": wc.get("relative_humidity_2m"),
-                "wind_speed": wc.get("wind_speed_10m"),
-                "wind_dir": wc.get("wind_direction_10m"),
-            }
-    except Exception:
-        pass
-
-    return {
+    payload = {
         "query": q,
         "location_name": location_name,
         "lat": round(resolved_lat, 4),
@@ -825,3 +846,5 @@ def get_anywhere_aqi(
         "source_type": "modelled",
         "fetched_at": datetime.now(timezone.utc).isoformat(),
     }
+    _ANYWHERE_CACHE[cache_key] = (time.time(), payload)
+    return payload
