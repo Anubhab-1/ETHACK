@@ -110,7 +110,7 @@ def send_test_alert_digest(
     if not ward:
         raise HTTPException(status_code=404, detail="Ward not found")
 
-    target_email = (email or user.get("email") or "").strip()
+    target_email = (email or user.get("email") or user.get("sub") or "").strip()
     if not target_email:
         raise HTTPException(status_code=400, detail="Provide an email address for digest delivery.")
 
