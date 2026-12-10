@@ -22,10 +22,7 @@ services:
           name: aether-postgres
           property: connectionString
       - key: REDIS_URL
-        fromService:
-          type: redis
-          name: aether-redis
-          property: connectionString
+        sync: false
       - key: WAQI_TOKEN
         sync: false
       - key: ALLOWED_ORIGINS
@@ -46,12 +43,6 @@ services:
         sync: false
       - key: SMTP_FROM_EMAIL
         sync: false
-
-  - type: redis
-    name: aether-redis
-    plan: free
-    ipAllowList: []
-    maxmemoryPolicy: allkeys-lru
 
 databases:
   - name: aether-postgres
