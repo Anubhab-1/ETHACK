@@ -38,7 +38,7 @@ function aqiToEstimatedPm25(aqi: number): number {
   if (v <= 200) return 60 + ((v - 100) / 100) * 30;
   if (v <= 300) return 90 + ((v - 200) / 100) * 30;
   if (v <= 400) return 120 + ((v - 300) / 100) * 130;
-  return 250 + ((v - 400) / 100) * 250;
+  return 250 + ((v - 400) / 100) * 130;
 }
 
 export function ExposureTwinPanel({
@@ -129,13 +129,21 @@ export function ExposureTwinPanel({
 
   useEffect(() => {
     if (!wards.length) return;
-    if (!wards.some((w) => w.ward_id === homeWardId)) {
-      setHomeWardId(wards[0].ward_id);
+    const validHome = wards.some((w) => w.ward_id === homeWardId) ? homeWardId : wards[0].ward_id;
+    if (validHome !== homeWardId) {
+      setHomeWardId(validHome);
     }
-    if (!wards.some((w) => w.ward_id === workWardId)) {
-      setWorkWardId((wards[1] ?? wards[0]).ward_id);
+    const validWork = wards.some((w) => w.ward_id === workWardId) ? workWardId : null;
+    if (validWork === null || (wards.length > 1 && validWork === validHome)) {
+      const distinct = wards.find((w) => w.ward_id !== validHome) ?? wards[0];
+      setWorkWardId(distinct.ward_id);
     }
   }, [wards, homeWardId, workWardId]);
+
+  useEffect(() => {
+    setRouteResult(null);
+    setRouteError(null);
+  }, [city, homeWardId, workWardId]);
 
   const homeWard = useMemo(
     () => wards.find((w) => w.ward_id === homeWardId) ?? wards[0] ?? null,
@@ -700,7 +708,7 @@ export function ExposureTwinPanel({
           <div className="h-20 rounded-xl skeleton" />
         ) : windowInsights ? (
           <div className="space-y-2">
-            <div className="grid grid-cols-12 sm:grid-cols-24 gap-1 items-end h-20 pt-2">
+            <div className="flex items-end gap-1 h-20 pt-2">
               {windowInsights.slice24.map((pt, idx) => {
                 const maxBar = Math.max(200, windowInsights.worstAqi + 20);
                 const pct = Math.max(15, Math.min(100, (pt.predicted_aqi / maxBar) * 100));
@@ -710,7 +718,7 @@ export function ExposureTwinPanel({
                   <div
                     key={idx}
                     title={`${lbl}: AQI ${Math.round(pt.predicted_aqi)} (${getAQILevel(pt.predicted_aqi).label})`}
-                    className="flex flex-col items-center gap-1 h-full justify-end group"
+                    className="flex-1 min-w-0 flex flex-col items-center gap-1 h-full justify-end group"
                   >
                     <div
                       className="w-full rounded-t transition-all group-hover:opacity-80"
@@ -748,7 +756,7 @@ export function ExposureTwinPanel({
               Compare live OSRM routes between {homeWard?.ward_name} and {workWard?.ward_name}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={handleCompareRoutes}
@@ -765,69 +773,6 @@ export function ExposureTwinPanel({
               <span>Map View</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Link>
-            <div className="grid grid-cols-2 gap-3 pt-1">
-              <div>
-                <div className="flex justify-between text-[11px] text-text-secondary mb-1">
-                  <span>Planned Departure</span>
-                  <span className="font-mono font-bold text-text-primary">+{plannedDepartureOffset}h</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={11}
-                  step={1}
-                  value={plannedDepartureOffset}
-                  onChange={(e) => setPlannedDepartureOffset(Number(e.target.value))}
-                  className="w-full accent-sky-500 cursor-pointer"
-                />
-              </div>
-              <div>
-                <div className="flex justify-between text-[11px] text-text-secondary mb-1">
-                  <span>Dose Alert Limit</span>
-                  <span className="font-mono font-bold text-text-primary">{doseAlertThresholdUg} µg</span>
-                </div>
-                <input
-                  type="range"
-                  min={80}
-                  max={350}
-                  step={10}
-                  value={doseAlertThresholdUg}
-                  onChange={(e) => setDoseAlertThresholdUg(Number(e.target.value))}
-                  className="w-full accent-amber-500 cursor-pointer"
-                />
-              </div>
-            </div>
-            <div className="rounded-xl border border-border-subtle bg-surface-elevated/80 p-3 space-y-2">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-text-primary">
-                  <Bell className={`w-3.5 h-3.5 ${browserAlertsEnabled ? "text-emerald-500" : "text-amber-500"}`} />
-                  <span>Proactive Dose &amp; Commute Alerts</span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => void handleEnableBrowserAlerts()}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
-                      browserAlertsEnabled
-                        ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
-                        : "bg-surface-2 border-border-subtle text-text-primary hover:border-border-hover"
-                    }`}
-                  >
-                    {browserAlertsEnabled ? "Alerts Armed" : "Arm Browser Alerts"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleTestThresholdAlert()}
-                    className="px-2.5 py-1 rounded-lg text-[11px] font-medium border border-border-subtle bg-surface-2 text-text-secondary hover:text-text-primary cursor-pointer"
-                  >
-                    Test
-                  </button>
-                </div>
-              </div>
-              {alertBanner && (
-                <p className="text-[11px] text-text-muted">{alertBanner}</p>
-              )}
-            </div>
           </div>
         </div>
 

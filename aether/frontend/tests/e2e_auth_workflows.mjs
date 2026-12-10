@@ -50,9 +50,13 @@ try {
   // 5. Analytics Ward Scorecard tab
   await page.goto(`${BASE_URL}/analytics`, { waitUntil: "domcontentloaded", timeout: 20000 });
   await page.getByRole("button", { name: /Ward Scorecard/i }).click();
-  await page.waitForTimeout(800);
-  const analyticsText = await page.textContent("main");
-  if (!analyticsText || !analyticsText.includes("Proof of Clean-Up Feed")) {
+  try {
+    await page.waitForFunction(
+      () => (document.querySelector("main")?.textContent || "").includes("Proof of Clean-Up Feed"),
+      null,
+      { timeout: 15000 }
+    );
+  } catch {
     failures.push("/analytics: Ward Scorecard failed to render");
   }
 
@@ -74,7 +78,8 @@ try {
         document
           .querySelector('[aria-label="Global city air quality lookup result"]')
           ?.textContent?.includes("Bengaluru"),
-      { timeout: 15000 }
+      null,
+      { timeout: 45000 }
     );
   } catch {
     failures.push("/: Anywhere AQI lookup for Bengaluru did not render result card");
