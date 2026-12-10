@@ -387,7 +387,7 @@ def compute_causal_impact(
         "ward_id": ward_id,
         "ward_name": ward.name,
         "city": ward.city,
-        "status": "ok" if stations and len(post_actual) >= 3 else "insufficient_data",
+        "status": "ok" if len(post_actual) >= 3 else "insufficient_data",
         "intervention_type": intervention_type,
         "period": {
             "pre_days": actual_pre_len,
