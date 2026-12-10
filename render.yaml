@@ -1,11 +1,11 @@
 services:
   - type: web
     name: aether-backend
+    plan: free
     runtime: docker
     dockerfilePath: ./aether/backend/Dockerfile
     dockerContext: ./aether/backend
     healthCheckPath: /api/health/ready
-    preDeployCommand: alembic upgrade head
     envVars:
       - key: APP_ENV
         value: production
@@ -49,10 +49,12 @@ services:
 
   - type: redis
     name: aether-redis
+    plan: free
     ipAllowList: []
     maxmemoryPolicy: allkeys-lru
 
 databases:
   - name: aether-postgres
+    plan: free
     databaseName: aether_national
     user: aether
