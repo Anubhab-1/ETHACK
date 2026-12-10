@@ -56,3 +56,39 @@ def send_sms_notification(message: str, to_number: str | None = None) -> str:
     masked_num = f"***{target_num[-4:]}" if len(target_num) >= 4 else "***"
     logger.info(f"📱 [SMS Simulated Dispatch] To: {masked_num} | Message: {message}")
     return "simulated"
+
+
+def send_email_notification(subject: str, body: str, to_email: str | None = None) -> str:
+    """
+    Sends an email alert or morning commute digest via SMTP if configured,
+    otherwise logs a masked dry-run dispatch.
+    """
+    import smtplib
+    from email.message import EmailMessage
+
+    if not to_email or "@" not in to_email:
+        return "no_recipient"
+
+    settings = get_settings()
+    local_part, domain = to_email.split("@", 1)
+    masked_email = f"{local_part[:1]}***@{domain}"
+
+    if settings.smtp_host and settings.smtp_user and settings.smtp_password:
+        try:
+            msg = EmailMessage()
+            msg["Subject"] = subject
+            msg["From"] = settings.smtp_from_email or settings.smtp_user
+            msg["To"] = to_email
+            msg.set_content(body)
+            with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as server:
+                server.starttls()
+                server.login(settings.smtp_user, settings.smtp_password)
+                server.send_message(msg)
+            logger.info(f"📧 SMTP email sent to {masked_email} | Subject: {subject}")
+            return "sent_email"
+        except Exception as exc:
+            logger.error(f"❌ SMTP dispatch error to {masked_email}: {exc}")
+            return f"error_{exc}"
+
+    logger.info(f"📧 [Email Simulated Dispatch] To: {masked_email} | Subject: {subject}")
+    return "simulated"

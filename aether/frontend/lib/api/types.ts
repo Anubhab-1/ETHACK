@@ -99,6 +99,38 @@ export interface WardDetail {
   geojson: string | null;
 }
 
+export interface AnywhereAqiResponse {
+  query: string | null;
+  location_name: string;
+  lat: number;
+  lon: number;
+  aqi: number | null;
+  category: string;
+  dominant_pollutant: string | null;
+  pollutants: {
+    pm25: number | null;
+    pm10: number | null;
+    no2: number | null;
+    o3: number | null;
+    so2: number | null;
+    co: number | null;
+  };
+  weather: {
+    temp_c: number | null;
+    humidity: number | null;
+    wind_speed: number | null;
+    wind_dir: number | null;
+  } | null;
+  forecast_outlook: {
+    time: string;
+    aqi: number;
+    pm25: number | null;
+  }[];
+  source: string;
+  source_type: "modelled";
+  fetched_at: string;
+}
+
 export interface ForecastPoint {
   forecast_for: string;
   horizon_hours: number;

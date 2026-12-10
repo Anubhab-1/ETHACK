@@ -4,8 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Compass, MapPin, Search, Sparkles, Wind } from "lucide-react";
-import { api, LandingForecastPoint, LandingSummaryResponse } from "@/lib/api";
+import { ArrowRight, Compass, Globe, MapPin, Search, Sparkles, Wind, X } from "lucide-react";
+import { api, AnywhereAqiResponse, LandingForecastPoint, LandingSummaryResponse } from "@/lib/api";
 import { AnimatedNumber } from "@/components/MotionPrimitives";
 import { PublicHeader } from "@/components/PublicHeader";
 import { PublicFooter } from "@/components/PublicFooter";
@@ -102,6 +102,9 @@ export function LandingClient({ initialSummary = null }: { initialSummary?: Land
   const [activeSuggestion, setActiveSuggestion] = useState(-1);
   const [recentSearches, setRecentSearches] = useState<Array<{ city: string; ward_id: number; ward_name: string }>>([]);
   const [locationStatus, setLocationStatus] = useState<string | null>(null);
+  const [anywhereResult, setAnywhereResult] = useState<AnywhereAqiResponse | null>(null);
+  const [anywhereLoading, setAnywhereLoading] = useState(false);
+  const [anywhereError, setAnywhereError] = useState<string | null>(null);
   const [isDark, setIsDark] = useState(true);
 
   useEffect(() => {
@@ -274,6 +277,23 @@ export function LandingClient({ initialSummary = null }: { initialSummary?: Land
     return items.slice(0, 7);
   }, [activeAvg, activeSummary]);
 
+  const lookupAnywhere = async (params: { q?: string; lat?: number; lon?: number; label?: string }) => {
+    setAnywhereLoading(true);
+    setAnywhereError(null);
+    setShowSuggestions(false);
+    try {
+      const res = await api.anywhereAqi(params);
+      setAnywhereResult(res);
+    } catch (err) {
+      setAnywhereResult(null);
+      setAnywhereError(
+        err instanceof Error ? err.message : "Could not load live air quality for that location."
+      );
+    } finally {
+      setAnywhereLoading(false);
+    }
+  };
+
   const handleUseLocation = () => {
     setLocationStatus("Requesting your location to match the nearest ward...");
     if (!navigator.geolocation) {
@@ -285,19 +305,23 @@ export function LandingClient({ initialSummary = null }: { initialSummary?: Land
         const allCandidates = CITIES.flatMap((c) =>
           (summary?.cities[c]?.search_wards ?? []).map((ward) => ({ city: c, ward }))
         );
-        if (allCandidates.length === 0) {
-          setLocationStatus("Ward coverage is unavailable right now.");
-          return;
-        }
         const nearest = allCandidates.reduce((best, entry) => {
           if (entry.ward.lat === undefined || entry.ward.lon === undefined) return best;
-          const latDiff = entry.ward.lat - position.coords.latitude;
-          const lonDiff = entry.ward.lon - position.coords.longitude;
-          const distance = latDiff * latDiff + lonDiff * lonDiff;
-          return !best || distance < best.distance ? { ...entry, distance } : best;
-        }, null as null | { city: string; ward: typeof allCandidates[number]["ward"]; distance: number });
-        if (!nearest) {
-          setLocationStatus("A nearby ward could not be resolved.");
+          const dLatKm = (entry.ward.lat - position.coords.latitude) * 111;
+          const dLonKm =
+            (entry.ward.lon - position.coords.longitude) *
+            111 *
+            Math.cos((position.coords.latitude * Math.PI) / 180);
+          const distKm = Math.hypot(dLatKm, dLonKm);
+          return !best || distKm < best.distKm ? { ...entry, distKm } : best;
+        }, null as null | { city: string; ward: typeof allCandidates[number]["ward"]; distKm: number });
+        if (!nearest || nearest.distKm > 80) {
+          setLocationStatus("Outside local ward grid — fetching global Copernicus CAMS air quality for your GPS...");
+          void lookupAnywhere({
+            lat: position.coords.latitude,
+            lon: position.coords.longitude,
+            label: "Your GPS location",
+          });
           return;
         }
         setActiveCity(nearest.city);
@@ -495,7 +519,7 @@ export function LandingClient({ initialSummary = null }: { initialSummary?: Land
                     } else if (!searchQuery.trim()) {
                       router.push(`/dashboard?city=${encodeURIComponent(activeCity)}`);
                     } else {
-                      setShowSuggestions(true);
+                      void lookupAnywhere({ q: searchQuery.trim() });
                     }
                   }}
                   className="relative"
@@ -576,15 +600,43 @@ export function LandingClient({ initialSummary = null }: { initialSummary?: Land
                           </Link>
                         </li>
                       ))}
+                      {searchQuery.trim().length >= 2 && (
+                        <li className="border-t border-slate-900/10 dark:border-white/10">
+                          <button
+                            type="button"
+                            onClick={() => void lookupAnywhere({ q: searchQuery.trim() })}
+                            className="w-full flex items-center justify-between px-4 py-2.5 text-[13px] font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-500/10 cursor-pointer text-left"
+                          >
+                            <span className="inline-flex items-center gap-2 truncate">
+                              <Globe className="w-3.5 h-3.5 shrink-0" />
+                              Check live global air for &ldquo;{searchQuery.trim()}&rdquo;
+                            </span>
+                            <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                          </button>
+                        </li>
+                      )}
                     </ul>
                   )}
 
                   {showSuggestions && searchQuery.trim() && matchingWards.length === 0 && (
                     <div
                       onMouseDown={(e) => e.preventDefault()}
-                      className="absolute left-0 right-0 mt-2 rounded-2xl border border-slate-900/12 dark:border-white/15 bg-white/95 dark:bg-[#0B1325]/95 backdrop-blur-xl shadow-2xl z-30 px-4 py-3 text-[13px] text-slate-600 dark:text-[#9AA6B8]"
+                      className="absolute left-0 right-0 mt-2 rounded-2xl border border-slate-900/12 dark:border-white/15 bg-white/95 dark:bg-[#0B1325]/95 backdrop-blur-xl shadow-2xl z-30 p-3 space-y-2"
                     >
-                      No wards matching &ldquo;{searchQuery.trim()}&rdquo;. Try a locality like Kalighat, Salt Lake, Anand Vihar, or Bandra.
+                      <p className="px-1 text-[12px] text-slate-600 dark:text-[#9AA6B8]">
+                        No local ward matched &ldquo;{searchQuery.trim()}&rdquo; in Kolkata, Delhi, or Mumbai.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void lookupAnywhere({ q: searchQuery.trim() })}
+                        className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/30 text-[13px] font-semibold text-sky-800 dark:text-sky-200 cursor-pointer text-left transition-colors"
+                      >
+                        <span className="inline-flex items-center gap-2 truncate">
+                          <Globe className="w-4 h-4 shrink-0" />
+                          Check live global air in &ldquo;{searchQuery.trim()}&rdquo;
+                        </span>
+                        <ArrowRight className="w-4 h-4 shrink-0" />
+                      </button>
                     </div>
                   )}
 
@@ -626,6 +678,99 @@ export function LandingClient({ initialSummary = null }: { initialSummary?: Land
                     </p>
                   )}
                 </div>
+
+                {(anywhereLoading || anywhereError || anywhereResult) && (
+                  <div
+                    role="region"
+                    aria-label="Global city air quality lookup result"
+                    className="rounded-2xl border border-sky-500/25 bg-white/85 dark:bg-[#091224]/85 backdrop-blur-xl p-4 shadow-lg space-y-2.5"
+                  >
+                    {anywhereLoading && (
+                      <p className="text-[13px] text-slate-600 dark:text-slate-300 flex items-center gap-2">
+                        <Globe className="w-4 h-4 text-sky-400 animate-spin" />
+                        Resolving global coordinates &amp; Copernicus CAMS live air quality...
+                      </p>
+                    )}
+                    {anywhereError && (
+                      <div className="flex items-center justify-between gap-2 text-[13px] text-rose-600 dark:text-rose-300">
+                        <span>{anywhereError}</span>
+                        <button
+                          type="button"
+                          onClick={() => setAnywhereError(null)}
+                          aria-label="Dismiss error"
+                          className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    )}
+                    {anywhereResult && !anywhereLoading && (() => {
+                      const awBand = getBandStyle(anywhereResult.aqi);
+                      return (
+                        <>
+                          <div className="flex items-start justify-between gap-3">
+                            <div>
+                              <p className="text-[11px] uppercase tracking-wider font-semibold text-sky-700 dark:text-sky-300 flex items-center gap-1.5">
+                                <Globe className="w-3.5 h-3.5" />
+                                Global Live Air · {anywhereResult.source_type}
+                              </p>
+                              <p className="text-[15px] font-bold text-slate-900 dark:text-white mt-0.5">
+                                {anywhereResult.location_name}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span
+                                className="px-2.5 py-1 rounded-full text-[13px] font-mono font-bold border border-black/10 dark:border-white/15 bg-white/70 dark:bg-black/30"
+                                style={{ color: isDark ? awBand.darkText : awBand.lightText }}
+                              >
+                                AQI {anywhereResult.aqi ?? "—"} · {anywhereResult.category}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setAnywhereResult(null)}
+                                aria-label="Close global air result"
+                                className="p-1 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white cursor-pointer"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            </div>
+                          </div>
+                          <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 text-[12px]">
+                            <div className="rounded-xl bg-black/[0.04] dark:bg-white/[0.05] px-2.5 py-1.5">
+                              <span className="text-slate-500 dark:text-slate-400 block text-[10px]">Dominant</span>
+                              <span className="font-mono font-bold text-slate-900 dark:text-white">
+                                {anywhereResult.dominant_pollutant ?? "—"}
+                              </span>
+                            </div>
+                            <div className="rounded-xl bg-black/[0.04] dark:bg-white/[0.05] px-2.5 py-1.5">
+                              <span className="text-slate-500 dark:text-slate-400 block text-[10px]">PM2.5</span>
+                              <span className="font-mono font-bold text-slate-900 dark:text-white">
+                                {anywhereResult.pollutants.pm25 !== null ? `${anywhereResult.pollutants.pm25} µg/m³` : "—"}
+                              </span>
+                            </div>
+                            <div className="rounded-xl bg-black/[0.04] dark:bg-white/[0.05] px-2.5 py-1.5">
+                              <span className="text-slate-500 dark:text-slate-400 block text-[10px]">PM10</span>
+                              <span className="font-mono font-bold text-slate-900 dark:text-white">
+                                {anywhereResult.pollutants.pm10 !== null ? `${anywhereResult.pollutants.pm10} µg/m³` : "—"}
+                              </span>
+                            </div>
+                            <div className="rounded-xl bg-black/[0.04] dark:bg-white/[0.05] px-2.5 py-1.5">
+                              <span className="text-slate-500 dark:text-slate-400 block text-[10px]">Weather</span>
+                              <span className="font-mono font-bold text-slate-900 dark:text-white">
+                                {anywhereResult.weather?.temp_c !== null && anywhereResult.weather?.temp_c !== undefined
+                                  ? `${Math.round(anywhereResult.weather.temp_c)}°C`
+                                  : "—"}
+                              </span>
+                            </div>
+                          </div>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            Source: {anywhereResult.source}
+                          </p>
+                        </>
+                      );
+                    })()}
+                  </div>
+                )}
 
                 <div className="flex flex-wrap items-center gap-3 pt-1">
                   <Link

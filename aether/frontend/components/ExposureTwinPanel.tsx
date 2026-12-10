@@ -63,6 +63,8 @@ export function ExposureTwinPanel({
   const [routeResult, setRouteResult] = useState<CleanRouteResponse | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState<string | null>(null);
+  const [browserAlertsEnabled, setBrowserAlertsEnabled] = useState(false);
+  const [alertBanner, setAlertBanner] = useState<string | null>(null);
 
   // Hydrate persisted Exposure Twin profile from localStorage
   useEffect(() => {
@@ -296,6 +298,66 @@ export function ExposureTwinPanel({
     setTimeout(() => setShareFeedback(null), 2500);
   };
 
+  const handleEnableBrowserAlerts = async () => {
+    if (typeof window === "undefined" || !("Notification" in window)) {
+      setAlertBanner("Browser notifications are not supported on this device.");
+      return;
+    }
+    if (Notification.permission === "denied") {
+      setAlertBanner("Notifications are blocked in browser settings.");
+      return;
+    }
+    const perm =
+      Notification.permission === "granted"
+        ? "granted"
+        : await Notification.requestPermission();
+    if (perm !== "granted") {
+      setAlertBanner("Allow notification permission to receive proactive commute alerts.");
+      return;
+    }
+    const next = !browserAlertsEnabled;
+    setBrowserAlertsEnabled(next);
+    try {
+      window.localStorage.setItem("aether_browser_dose_alerts_v1", next ? "1" : "0");
+    } catch {}
+    if (next) {
+      new Notification(`AETHER Alert Active · ${city}`, {
+        body: `Monitoring your ${homeWard?.ward_name ?? city} -> ${workWard?.ward_name ?? city} commute against a ${doseAlertThresholdUg} ug daily limit.`,
+      });
+      setAlertBanner(`Proactive alerts armed (limit ${doseAlertThresholdUg} µg).`);
+    } else {
+      setAlertBanner("Browser threshold alerts paused.");
+    }
+  };
+
+  const handleTestThresholdAlert = async () => {
+    if (typeof window === "undefined" || !("Notification" in window)) {
+      setAlertBanner("Browser notifications unavailable — in-app alert threshold is active.");
+      return;
+    }
+    const perm =
+      Notification.permission === "granted"
+        ? "granted"
+        : await Notification.requestPermission();
+    if (perm !== "granted") {
+      setAlertBanner("Notification permission not granted.");
+      return;
+    }
+    const currentUg = exposureSummary?.totalUg ?? 0;
+    const body =
+      currentUg > doseAlertThresholdUg
+        ? `Estimated daily dose (${currentUg} ug) exceeds your ${doseAlertThresholdUg} ug limit. ${departureRecommendation?.shiftText ?? "Consider shifting departure."}`
+        : `Current daily dose is ${currentUg} ug (under your ${doseAlertThresholdUg} ug limit).`;
+    new Notification(`AETHER Dose Check · ${city}`, { body });
+    setAlertBanner("Test notification sent.");
+  };
+
+  useEffect(() => {
+    try {
+      setBrowserAlertsEnabled(window.localStorage.getItem("aether_browser_dose_alerts_v1") === "1");
+    } catch {}
+  }, []);
+
   const handleCompareRoutes = async () => {
     if (!homeWard || !workWard) return;
     if (homeWard.ward_id === workWard.ward_id) {
@@ -444,6 +506,37 @@ export function ExposureTwinPanel({
                   className="w-full accent-amber-500 cursor-pointer"
                 />
               </div>
+            </div>
+            <div className="rounded-xl border border-border-subtle bg-surface-elevated/80 p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-text-primary">
+                  <Bell className={`w-3.5 h-3.5 ${browserAlertsEnabled ? "text-emerald-500" : "text-amber-500"}`} />
+                  <span>Proactive Dose &amp; Commute Alerts</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleEnableBrowserAlerts()}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                      browserAlertsEnabled
+                        ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
+                        : "bg-surface-2 border-border-subtle text-text-primary hover:border-border-hover"
+                    }`}
+                  >
+                    {browserAlertsEnabled ? "Alerts Armed" : "Arm Browser Alerts"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleTestThresholdAlert()}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-medium border border-border-subtle bg-surface-2 text-text-secondary hover:text-text-primary cursor-pointer"
+                  >
+                    Test
+                  </button>
+                </div>
+              </div>
+              {alertBanner && (
+                <p className="text-[11px] text-text-muted">{alertBanner}</p>
+              )}
             </div>
           </div>
         </div>
@@ -703,6 +796,37 @@ export function ExposureTwinPanel({
                   className="w-full accent-amber-500 cursor-pointer"
                 />
               </div>
+            </div>
+            <div className="rounded-xl border border-border-subtle bg-surface-elevated/80 p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-text-primary">
+                  <Bell className={`w-3.5 h-3.5 ${browserAlertsEnabled ? "text-emerald-500" : "text-amber-500"}`} />
+                  <span>Proactive Dose &amp; Commute Alerts</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleEnableBrowserAlerts()}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                      browserAlertsEnabled
+                        ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300"
+                        : "bg-surface-2 border-border-subtle text-text-primary hover:border-border-hover"
+                    }`}
+                  >
+                    {browserAlertsEnabled ? "Alerts Armed" : "Arm Browser Alerts"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleTestThresholdAlert()}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-medium border border-border-subtle bg-surface-2 text-text-secondary hover:text-text-primary cursor-pointer"
+                  >
+                    Test
+                  </button>
+                </div>
+              </div>
+              {alertBanner && (
+                <p className="text-[11px] text-text-muted">{alertBanner}</p>
+              )}
             </div>
           </div>
         </div>

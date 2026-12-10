@@ -60,11 +60,16 @@ export default function AdminPage() {
   return (
     <AppShell>
       <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border-subtle pb-4">
+        <div className="rounded-2xl border border-border-subtle bg-surface-2/85 backdrop-blur-xl p-4 sm:p-5 shadow-lg flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-xl font-bold text-text-primary tracking-tight">
-              Administration & Observability
-            </h1>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-xl font-bold text-text-primary tracking-tight">
+                Administration &amp; Observability
+              </h1>
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold border border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
+                {city} Governance
+              </span>
+            </div>
             <p className="text-xs text-text-muted mt-0.5">
               Role memberships, system health thresholds, ingestion freshness, model drift, and tamper-evident audit logs.
             </p>
@@ -85,7 +90,7 @@ export default function AdminPage() {
                   setSynthBusy(false);
                 }
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-500/15 border border-orange-500/35 text-xs font-semibold text-orange-800 dark:text-orange-300 cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-orange-500/20 border border-orange-500/45 text-xs font-semibold text-orange-800 dark:text-orange-300 hover:bg-orange-500/30 transition-colors cursor-pointer disabled:opacity-50"
             >
               <Play size={12} />
               <span>{synthBusy ? "Running..." : "Run Synthetic Check"}</span>

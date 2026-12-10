@@ -64,4 +64,19 @@ export const reportsApi = {
       method: "POST",
       body: JSON.stringify(data),
     }),
+
+  sendTestDigest: (wardId: number, email?: string) => {
+    const qs = new URLSearchParams({ ward_id: String(wardId) });
+    if (email?.trim()) qs.set("email", email.trim());
+    return apiFetch<{
+      status: string;
+      ward_name: string;
+      city: string;
+      aqi: number;
+      category: string;
+      subject: string;
+    }>(`/api/citizen/alerts/test-digest?${qs.toString()}`, {
+      method: "POST",
+    });
+  },
 };

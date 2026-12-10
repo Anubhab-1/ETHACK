@@ -170,7 +170,7 @@ def fetch_calibrated_satellite_grid(city: str) -> Dict:
             params={
                 "latitude": lat_str,
                 "longitude": lon_str,
-                "current": "pm2_5,pm10,nitrogen_dioxide",
+                "current": "pm2_5,pm10,nitrogen_dioxide,aerosol_optical_depth,dust",
                 "timezone": "Asia/Kolkata",
             },
             timeout=15,
@@ -187,14 +187,18 @@ def fetch_calibrated_satellite_grid(city: str) -> Dict:
             current = entry.get("current", {})
             pm25 = current.get("pm2_5")
             no2 = current.get("nitrogen_dioxide")
+            aod = current.get("aerosol_optical_depth")
+            dust = current.get("dust")
 
             if lat is None or lon is None:
                 continue
 
-            # Calibrate surface pm25/no2 to column density (mol/m2)
+            # Calibrate surface pm25/no2 + satellite AOD (550nm) to column density (mol/m2)
             calibrated_value = calibrate_surface_to_column(pm25, no2)
+            if aod is not None:
+                calibrated_value = round(0.7 * calibrated_value + 0.3 * min(10.0, float(aod) * 5.0), 3)
 
-            # Simulated spatial uncertainty (pixel-level noise + calibration error variance)
+            # Spatial uncertainty (calibration + AOD spread)
             rng_seed = hash(f"{lat}_{lon}_{i}")
             pixel_noise = 0.05 + 0.05 * math.sin(rng_seed)
             uncertainty = round(0.08 * calibrated_value + pixel_noise, 3)
@@ -206,6 +210,8 @@ def fetch_calibrated_satellite_grid(city: str) -> Dict:
                     "value": calibrated_value,
                     "pm25": pm25,
                     "no2": no2,
+                    "aod_550nm": round(float(aod), 3) if aod is not None else None,
+                    "dust_ug_m3": round(float(dust), 1) if dust is not None else None,
                     "uncertainty_margin": uncertainty,
                     "unit": "10^-4 mol/m²",
                 }

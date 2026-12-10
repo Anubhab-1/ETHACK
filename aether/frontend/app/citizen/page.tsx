@@ -22,7 +22,7 @@ const AdvisoryMarkdown = dynamic(
 );
 import { useAether } from "@/lib/AetherContext";
 import { useAuth } from "@/lib/AuthContext";
-import { api, API_BASE, getCsrfToken, isSourceMock, MockSource, CitizenReport, HeatmapPoint } from "@/lib/api";
+import { api, API_BASE, getCsrfToken, isSourceMock, MockSource, CitizenReport, HeatmapPoint, AnywhereAqiResponse } from "@/lib/api";
 import { ProvenanceBadge } from "@/components/ProvenanceBadge";
 import { getAQILevel, getAQITextColor } from "@/lib/aqi-colors";
 import { getCitizenStrings } from "@/lib/citizen-i18n";
@@ -41,6 +41,9 @@ import {
   MoreHorizontal,
   Trash2,
   Footprints,
+  Globe,
+  Plus,
+  X,
 } from "lucide-react";
 import { ExposureTwinPanel } from "@/components/ExposureTwinPanel";
 
@@ -50,8 +53,12 @@ export default function CitizenHubPage() {
   const router = useRouter();
   const { city, selectedWardId } = useAether();
   const { user } = useAuth();
-  const [tab, setTab] = useState<CitizenTab>("reports");
+  const [tab, setTab] = useState<CitizenTab>("exposure");
   const [wards, setWards] = useState<HeatmapPoint[]>([]);
+  const [pinnedCities, setPinnedCities] = useState<string[]>([]);
+  const [pinnedData, setPinnedData] = useState<Record<string, AnywhereAqiResponse>>({});
+  const [pinInput, setPinInput] = useState("");
+  const [pinLoading, setPinLoading] = useState(false);
   const [reports, setReports] = useState<CitizenReport[]>([]);
   const [myReportsOnly, setMyReportsOnly] = useState(false);
   const [openMenuId, setOpenMenuId] = useState<number | null>(null);
@@ -64,6 +71,37 @@ export default function CitizenHubPage() {
   const [usingMock, setUsingMock] = useState(false);
   const [slowLoad, setSlowLoad] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("aether_pinned_cities_v1");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          setPinnedCities(parsed.filter((x): x is string => typeof x === "string").slice(0, 5));
+        }
+      }
+    } catch { }
+  }, []);
+
+  useEffect(() => {
+    if (pinnedCities.length === 0) return;
+    let active = true;
+    (async () => {
+      for (const q of pinnedCities) {
+        if (pinnedData[q]) continue;
+        try {
+          const res = await api.anywhereAqi({ q });
+          if (active) {
+            setPinnedData((prev) => ({ ...prev, [q]: res }));
+          }
+        } catch { }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [pinnedCities, pinnedData]);
 
   useEffect(() => {
     setUsingMock(isSourceMock("heatmap"));
@@ -126,6 +164,37 @@ export default function CitizenHubPage() {
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 3500);
+  };
+
+  const handlePinCity = async (rawQuery: string) => {
+    const q = rawQuery.trim();
+    if (!q || pinnedCities.some((c) => c.toLowerCase() === q.toLowerCase())) {
+      setPinInput("");
+      return;
+    }
+    setPinLoading(true);
+    try {
+      const res = await api.anywhereAqi({ q });
+      const next = [q, ...pinnedCities].slice(0, 5);
+      setPinnedCities(next);
+      setPinnedData((prev) => ({ ...prev, [q]: res }));
+      setPinInput("");
+      try {
+        window.localStorage.setItem("aether_pinned_cities_v1", JSON.stringify(next));
+      } catch { }
+    } catch {
+      showToast(`Could not find live air data for "${q}".`);
+    } finally {
+      setPinLoading(false);
+    }
+  };
+
+  const handleUnpinCity = (q: string) => {
+    const next = pinnedCities.filter((c) => c !== q);
+    setPinnedCities(next);
+    try {
+      window.localStorage.setItem("aether_pinned_cities_v1", JSON.stringify(next));
+    } catch { }
   };
 
   const loadHeatmap = useCallback(async () => {
@@ -317,14 +386,14 @@ export default function CitizenHubPage() {
   return (
     <AppShell>
       <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border-subtle pb-4">
+        <div className="rounded-2xl border border-border-subtle bg-surface-2/85 backdrop-blur-xl p-4 sm:p-5 shadow-lg flex flex-wrap items-center justify-between gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-xl font-bold text-text-primary tracking-tight">Citizen & Advisory Hub</h1>
+              <h1 className="text-xl font-bold text-text-primary tracking-tight">Citizen &amp; Advisory Hub</h1>
               <ProvenanceBadge sourceType="interpolated" label="Ward-Level Public Feed" />
             </div>
             <p className="text-xs text-text-muted mt-0.5">
-              {city} Public Portal · Incident reporting, AQI alerts, and AI health/legal guidance
+              {city} Personal Exposure Twin · Clean-air commute routing, global city pins, incident reporting &amp; alerts
             </p>
           </div>
 
@@ -333,7 +402,7 @@ export default function CitizenHubPage() {
               value={language}
               onChange={(e) => setLanguage(e.target.value)}
               aria-label="Select language"
-              className="bg-surface-elevated border border-border-subtle rounded-lg px-2.5 py-1.5 text-xs font-medium text-text-primary cursor-pointer"
+              className="bg-surface-elevated border border-border-subtle rounded-full px-3 py-1.5 text-xs font-medium text-text-primary cursor-pointer"
             >
               <option value="en" className="bg-surface-2 text-text-primary">English (EN)</option>
               <option value="bn" className="bg-surface-2 text-text-primary">বাংলা (BN)</option>
@@ -341,8 +410,8 @@ export default function CitizenHubPage() {
             </select>
             {(
               [
-                { id: "reports", label: "Report & Feed", icon: FileText },
                 { id: "exposure", label: "Exposure & Routes", icon: Footprints },
+                { id: "reports", label: "Report & Feed", icon: FileText },
                 { id: "alerts", label: "AQI Alerts", icon: Bell },
                 { id: "advisory", label: "Advisory AI", icon: MessageSquare },
               ] as const
@@ -352,11 +421,10 @@ export default function CitizenHubPage() {
                 <button
                   key={item.id}
                   onClick={() => setTab(item.id)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer border active:scale-[0.98] ${
-                    tab === item.id
-                      ? "bg-orange-500/15 border-orange-500/40 text-orange-800 dark:text-orange-400"
+                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer border active:scale-[0.98] ${tab === item.id
+                      ? "bg-orange-500/20 border-orange-500/50 text-orange-800 dark:text-orange-300 shadow-sm"
                       : "bg-surface-elevated border-border-subtle text-text-muted hover:text-text-primary"
-                  }`}
+                    }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
                   <span>{item.label}</span>
@@ -364,6 +432,89 @@ export default function CitizenHubPage() {
               );
             })}
           </div>
+        </div>
+
+        {/* Pinned Global Cities Bar (Anywhere AQI) */}
+        <div className="rounded-2xl border border-border-subtle bg-surface-2/70 backdrop-blur-xl p-3.5 sm:p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Globe className="w-4 h-4 text-sky-400" />
+              <span className="text-xs font-bold text-text-primary">Pinned Global Cities</span>
+              <span className="text-[11px] text-text-muted">Live Copernicus CAMS AQI anywhere</span>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handlePinCity(pinInput);
+              }}
+              className="flex items-center gap-1.5"
+            >
+              <input
+                type="text"
+                value={pinInput}
+                onChange={(e) => setPinInput(e.target.value)}
+                placeholder="Pin any city (e.g. Bengaluru)..."
+                aria-label="Pin any city for live AQI"
+                className="w-44 sm:w-52 rounded-full border border-border-subtle bg-surface-elevated px-3 py-1 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-sky-400"
+              />
+              <button
+                type="submit"
+                disabled={pinLoading || !pinInput.trim()}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-sky-500/15 border border-sky-400/35 text-xs font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-500/25 disabled:opacity-50 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{pinLoading ? "Pinning..." : "Pin"}</span>
+              </button>
+            </form>
+          </div>
+
+          {pinnedCities.length === 0 ? (
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-text-muted">
+              <span>Quick pin:</span>
+              {["Bengaluru", "Pune", "London"].map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => void handlePinCity(preset)}
+                  className="px-2.5 py-0.5 rounded-full border border-border-subtle bg-surface-elevated hover:border-sky-400/40 text-text-secondary hover:text-text-primary cursor-pointer transition-colors"
+                >
+                  + {preset}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {pinnedCities.map((q) => {
+                const item = pinnedData[q];
+                const aqiVal = item?.aqi ?? null;
+                return (
+                  <div
+                    key={q}
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border border-border-subtle bg-surface-elevated text-xs"
+                  >
+                    <span className="font-semibold text-text-primary">{item?.location_name?.split(",")[0] ?? q}</span>
+                    <span
+                      className="font-mono font-bold"
+                      style={{ color: aqiVal !== null ? getAQITextColor(aqiVal) : undefined }}
+                    >
+                      {aqiVal !== null ? `AQI ${aqiVal}` : "Loading…"}
+                    </span>
+                    {item?.dominant_pollutant && (
+                      <span className="text-[10px] font-mono text-text-muted">{item.dominant_pollutant}</span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleUnpinCity(q)}
+                      aria-label={`Unpin ${q}`}
+                      className="text-text-muted hover:text-text-primary cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {toast && (
@@ -410,8 +561,8 @@ export default function CitizenHubPage() {
             wardAqi <= 100
               ? t.adviceGood
               : wardAqi <= 200
-              ? t.adviceModerate
-              : t.adviceUnhealthy;
+                ? t.adviceModerate
+                : t.adviceUnhealthy;
           const localizedCat = t.categories[level.label] || level.label;
           return (
             <div className="p-4 sm:p-5 rounded-2xl surface-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -476,91 +627,91 @@ export default function CitizenHubPage() {
                 </Link>
               </div>
             ) : (
-            <form
-              id="citizen-report-form"
-              onSubmit={handleSubmitReport}
-              className="lg:col-span-5 p-5 rounded-2xl surface-card space-y-3 h-fit"
-            >
-              <h2 className="text-sm font-bold text-text-primary">Report Pollution Incident</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <select
-                  aria-label="Select ward"
-                  value={wardId}
-                  onChange={(e) => setWardId(Number(e.target.value))}
-                  className="bg-surface-elevated border border-border-subtle rounded-lg px-2.5 py-2 text-xs text-text-primary"
-                >
-                  {wards.map((w) => (
-                    <option key={w.ward_id} value={w.ward_id} className="bg-surface-2 text-text-primary">
-                      {w.ward_name}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="Select pollution incident type"
-                  value={reportType}
-                  onChange={(e) => setReportType(e.target.value)}
-                  className="bg-surface-elevated border border-border-subtle rounded-lg px-2.5 py-2 text-xs text-text-primary"
-                >
-                  <option value="garbage_burning" className="bg-surface-2 text-text-primary">Garbage Burning</option>
-                  <option value="construction_dust" className="bg-surface-2 text-text-primary">Construction Dust</option>
-                  <option value="industrial_smoke" className="bg-surface-2 text-text-primary">Industrial Smoke</option>
-                  <option value="diesel_traffic" className="bg-surface-2 text-text-primary">Diesel / Traffic</option>
-                </select>
-              </div>
+              <form
+                id="citizen-report-form"
+                onSubmit={handleSubmitReport}
+                className="lg:col-span-5 p-5 rounded-2xl surface-card space-y-3 h-fit"
+              >
+                <h2 className="text-sm font-bold text-text-primary">Report Pollution Incident</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <select
+                    aria-label="Select ward"
+                    value={wardId}
+                    onChange={(e) => setWardId(Number(e.target.value))}
+                    className="bg-surface-elevated border border-border-subtle rounded-lg px-2.5 py-2 text-xs text-text-primary"
+                  >
+                    {wards.map((w) => (
+                      <option key={w.ward_id} value={w.ward_id} className="bg-surface-2 text-text-primary">
+                        {w.ward_name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label="Select pollution incident type"
+                    value={reportType}
+                    onChange={(e) => setReportType(e.target.value)}
+                    className="bg-surface-elevated border border-border-subtle rounded-lg px-2.5 py-2 text-xs text-text-primary"
+                  >
+                    <option value="garbage_burning" className="bg-surface-2 text-text-primary">Garbage Burning</option>
+                    <option value="construction_dust" className="bg-surface-2 text-text-primary">Construction Dust</option>
+                    <option value="industrial_smoke" className="bg-surface-2 text-text-primary">Industrial Smoke</option>
+                    <option value="diesel_traffic" className="bg-surface-2 text-text-primary">Diesel / Traffic</option>
+                  </select>
+                </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  type="text"
-                  value={reporterName}
-                  onChange={(e) => setReporterName(e.target.value)}
-                  placeholder="Your name (optional)"
-                  className="bg-surface-elevated border border-border-subtle rounded-lg px-2.5 py-2 text-xs text-text-primary placeholder:text-text-muted"
-                />
-                <select
-                  aria-label="Select severity level"
-                  value={severity}
-                  onChange={(e) => setSeverity(e.target.value)}
-                  className="bg-surface-elevated border border-border-subtle rounded-lg px-2.5 py-2 text-xs text-text-primary"
-                >
-                  <option value="medium" className="bg-surface-2 text-text-primary">Medium Severity</option>
-                  <option value="high" className="bg-surface-2 text-text-primary">High Severity</option>
-                  <option value="critical" className="bg-surface-2 text-text-primary">Critical</option>
-                </select>
-              </div>
-
-              <textarea
-                rows={3}
-                required
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Describe what you observe (smoke, dust, odor, location landmark)..."
-                className="w-full bg-surface-elevated border border-border-subtle rounded-lg px-3 py-2 text-xs text-text-primary placeholder:text-text-muted resize-none"
-              />
-
-              <div className="flex items-center justify-between gap-2">
-                <label className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-elevated hover:border-border-hover border border-border-subtle text-xs text-text-secondary cursor-pointer">
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>{uploading ? "Uploading..." : photoUrl ? "Photo Attached" : "Attach Photo"}</span>
+                <div className="grid grid-cols-2 gap-2">
                   <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) handlePhotoUpload(f);
-                    }}
+                    type="text"
+                    value={reporterName}
+                    onChange={(e) => setReporterName(e.target.value)}
+                    placeholder="Your name (optional)"
+                    className="bg-surface-elevated border border-border-subtle rounded-lg px-2.5 py-2 text-xs text-text-primary placeholder:text-text-muted"
                   />
-                </label>
+                  <select
+                    aria-label="Select severity level"
+                    value={severity}
+                    onChange={(e) => setSeverity(e.target.value)}
+                    className="bg-surface-elevated border border-border-subtle rounded-lg px-2.5 py-2 text-xs text-text-primary"
+                  >
+                    <option value="medium" className="bg-surface-2 text-text-primary">Medium Severity</option>
+                    <option value="high" className="bg-surface-2 text-text-primary">High Severity</option>
+                    <option value="critical" className="bg-surface-2 text-text-primary">Critical</option>
+                  </select>
+                </div>
 
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="px-4 py-2 rounded-lg bg-accent-solid hover:bg-orange-400 text-on-accent text-xs font-bold cursor-pointer active:scale-[0.98]"
-                >
-                  {submitting ? "Submitting..." : "Submit Report"}
-                </button>
-              </div>
-            </form>
+                <textarea
+                  rows={3}
+                  required
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Describe what you observe (smoke, dust, odor, location landmark)..."
+                  className="w-full bg-surface-elevated border border-border-subtle rounded-lg px-3 py-2 text-xs text-text-primary placeholder:text-text-muted resize-none"
+                />
+
+                <div className="flex items-center justify-between gap-2">
+                  <label className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-elevated hover:border-border-hover border border-border-subtle text-xs text-text-secondary cursor-pointer">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{uploading ? "Uploading..." : photoUrl ? "Photo Attached" : "Attach Photo"}</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handlePhotoUpload(f);
+                      }}
+                    />
+                  </label>
+
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="px-4 py-2 rounded-lg bg-accent-solid hover:bg-orange-400 text-on-accent text-xs font-bold cursor-pointer active:scale-[0.98]"
+                  >
+                    {submitting ? "Submitting..." : "Submit Report"}
+                  </button>
+                </div>
+              </form>
             )}
 
             <div className="lg:col-span-7 space-y-3">
@@ -572,11 +723,10 @@ export default function CitizenHubPage() {
                   <button
                     type="button"
                     onClick={() => setMyReportsOnly((v) => !v)}
-                    className={`px-3 py-1 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
-                      myReportsOnly
+                    className={`px-3 py-1 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${myReportsOnly
                         ? "bg-orange-500/15 border-orange-500/40 text-orange-800 dark:text-orange-400"
                         : "bg-surface-elevated border-border-subtle text-text-secondary hover:text-text-primary"
-                    }`}
+                      }`}
                   >
                     My reports
                   </button>
@@ -613,79 +763,78 @@ export default function CitizenHubPage() {
                       user && (isOfficial || (rep.user_id != null && rep.user_id === user.id))
                     );
                     return (
-                    <StaggerItem
-                      key={rep.id}
-                      className="p-4 rounded-xl surface-card flex items-start justify-between gap-4 relative"
-                    >
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                          <span className="font-bold text-text-primary">{rep.ward_name || `${city} Ward #${rep.ward_id}`}</span>
-                          <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-orange-500/15 text-orange-800 dark:text-orange-400">
-                            {rep.report_type.replace("_", " ")}
-                          </span>
-                          <span className="text-[10px] text-text-muted">{rep.severity}</span>
-                        </div>
-                        <p className="text-xs text-text-secondary">{rep.description}</p>
-                        {rep.photo_url && (
-                          <a
-                            href={rep.photo_url.startsWith("/") ? `${API_BASE}${rep.photo_url}` : rep.photo_url}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-block text-[11px] text-sky-700 dark:text-sky-400 hover:underline pt-1"
-                          >
-                            View attached evidence
-                          </a>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleUpvote(rep.id)}
-                          disabled={Boolean(rep.user_has_upvoted)}
-                          aria-label={
-                            rep.user_has_upvoted
-                              ? `Upvoted report from ${rep.ward_name || "ward"}`
-                              : `Upvote report from ${rep.ward_name || "ward"}`
-                          }
-                          className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer shrink-0 active:scale-[0.98] ${
-                            rep.user_has_upvoted
-                              ? "bg-orange-500/15 border-orange-500/40 text-orange-800 dark:text-orange-300 font-semibold cursor-default"
-                              : "bg-surface-elevated hover:border-border-hover border-border-subtle text-text-secondary"
-                          }`}
-                        >
-                          <ThumbsUp className="w-3.5 h-3.5 text-orange-500" />
-                          <span className="font-mono">{rep.upvote_count}</span>
-                        </button>
-
-                        {canDelete && (
-                          <div className="relative">
-                            <button
-                              type="button"
-                              aria-label={`Report actions for ${rep.ward_name || "ward"}`}
-                              onClick={() => setOpenMenuId((cur) => (cur === rep.id ? null : rep.id))}
-                              className="p-1.5 rounded-lg bg-surface-elevated border border-border-subtle text-text-secondary hover:text-text-primary cursor-pointer"
-                            >
-                              <MoreHorizontal className="w-3.5 h-3.5" />
-                            </button>
-                            {openMenuId === rep.id && (
-                              <div className="absolute right-0 mt-1 w-32 rounded-xl border border-border-subtle bg-surface-2 shadow-lg py-1 z-20">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenMenuId(null);
-                                    setConfirmDeleteReport(rep);
-                                  }}
-                                  className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-rose-600 dark:text-rose-400 hover:bg-surface-elevated cursor-pointer text-left"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  <span>Delete</span>
-                                </button>
-                              </div>
-                            )}
+                      <StaggerItem
+                        key={rep.id}
+                        className="p-4 rounded-xl surface-card flex items-start justify-between gap-4 relative"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="font-bold text-text-primary">{rep.ward_name || `${city} Ward #${rep.ward_id}`}</span>
+                            <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-orange-500/15 text-orange-800 dark:text-orange-400">
+                              {rep.report_type.replace("_", " ")}
+                            </span>
+                            <span className="text-[10px] text-text-muted">{rep.severity}</span>
                           </div>
-                        )}
-                      </div>
-                    </StaggerItem>
+                          <p className="text-xs text-text-secondary">{rep.description}</p>
+                          {rep.photo_url && (
+                            <a
+                              href={rep.photo_url.startsWith("/") ? `${API_BASE}${rep.photo_url}` : rep.photo_url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-block text-[11px] text-sky-700 dark:text-sky-400 hover:underline pt-1"
+                            >
+                              View attached evidence
+                            </a>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleUpvote(rep.id)}
+                            disabled={Boolean(rep.user_has_upvoted)}
+                            aria-label={
+                              rep.user_has_upvoted
+                                ? `Upvoted report from ${rep.ward_name || "ward"}`
+                                : `Upvote report from ${rep.ward_name || "ward"}`
+                            }
+                            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer shrink-0 active:scale-[0.98] ${rep.user_has_upvoted
+                                ? "bg-orange-500/15 border-orange-500/40 text-orange-800 dark:text-orange-300 font-semibold cursor-default"
+                                : "bg-surface-elevated hover:border-border-hover border-border-subtle text-text-secondary"
+                              }`}
+                          >
+                            <ThumbsUp className="w-3.5 h-3.5 text-orange-500" />
+                            <span className="font-mono">{rep.upvote_count}</span>
+                          </button>
+
+                          {canDelete && (
+                            <div className="relative">
+                              <button
+                                type="button"
+                                aria-label={`Report actions for ${rep.ward_name || "ward"}`}
+                                onClick={() => setOpenMenuId((cur) => (cur === rep.id ? null : rep.id))}
+                                className="p-1.5 rounded-lg bg-surface-elevated border border-border-subtle text-text-secondary hover:text-text-primary cursor-pointer"
+                              >
+                                <MoreHorizontal className="w-3.5 h-3.5" />
+                              </button>
+                              {openMenuId === rep.id && (
+                                <div className="absolute right-0 mt-1 w-32 rounded-xl border border-border-subtle bg-surface-2 shadow-lg py-1 z-20">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenMenuId(null);
+                                      setConfirmDeleteReport(rep);
+                                    }}
+                                    className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-rose-600 dark:text-rose-400 hover:bg-surface-elevated cursor-pointer text-left"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>Delete</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      </StaggerItem>
                     );
                   })}
                 </StaggerContainer>
@@ -738,14 +887,34 @@ export default function CitizenHubPage() {
               <option value="poor" className="bg-surface-2 text-text-primary">Notify at Poor (AQI &gt; 200)</option>
               <option value="severe" className="bg-surface-2 text-text-primary">Notify at Severe (AQI &gt; 300)</option>
             </select>
-            <button
-              type="submit"
-              disabled={subscribing}
-              className="flex items-center gap-2 px-4 py-2 rounded-lg bg-accent-solid hover:bg-orange-400 text-on-accent text-xs font-bold cursor-pointer active:scale-[0.98]"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>{subscribing ? "Saving..." : "Enable Alerts"}</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="submit"
+                disabled={subscribing}
+                className="flex items-center gap-2 px-4 py-2 rounded-lg bg-accent-solid hover:bg-orange-400 text-on-accent text-xs font-bold cursor-pointer active:scale-[0.98]"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{subscribing ? "Saving..." : "Enable Alerts"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const res = await api.sendTestDigest(wardId, alertEmail || user?.email);
+                    showToast(`Digest queued (${res.status}): ${res.subject}`);
+                  } catch (e) {
+                    showToast(e instanceof Error ? e.message : "Sign in or enter an email to preview digest.");
+                  }
+                }}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-border-subtle bg-surface-elevated hover:border-border-hover text-xs font-semibold text-text-primary cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5 text-sky-400" />
+                <span>Send Test Digest Now</span>
+              </button>
+            </div>
+            <p className="text-[11px] text-text-muted">
+              Includes automated morning commute digests at 07:30 IST + instant threshold breach alerts via SMS &amp; email.
+            </p>
           </form>
         )}
 

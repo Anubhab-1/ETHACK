@@ -22,6 +22,15 @@ export const aqiApi = {
   landingSummary: () =>
     apiFetch<import("./types").LandingSummaryResponse>("/api/aqi/landing-summary"),
 
+  anywhereAqi: (params: { q?: string; lat?: number; lon?: number; label?: string }) => {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.lat !== undefined) qs.set("lat", String(params.lat));
+    if (params.lon !== undefined) qs.set("lon", String(params.lon));
+    if (params.label) qs.set("label", params.label);
+    return apiFetch<import("./types").AnywhereAqiResponse>(`/api/aqi/anywhere?${qs.toString()}`);
+  },
+
   heatmap: (city = "Kolkata") =>
     apiFetch<HeatmapPoint[]>(`/api/aqi/heatmap?city=${encodeURIComponent(city)}`),
 

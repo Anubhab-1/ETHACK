@@ -94,10 +94,13 @@ async def lifespan(app: FastAPI):
             bg_db = SessionLocal()
             try:
                 from app.scripts.refresh_data import refresh_all
+                from app.scheduler import schedule_fast_retry
 
                 logger.info("📡 Running initial database WAQI/weather refresh in background...")
-                refresh_all(bg_db)
+                res = refresh_all(bg_db)
                 logger.info("📡 Initial database refresh complete.")
+                if isinstance(res, dict) and res.get("needs_retry"):
+                    schedule_fast_retry(attempt=1)
             except Exception as exc:
                 logger.error(f"Startup data refresh error: {exc}")
             finally:

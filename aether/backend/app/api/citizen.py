@@ -91,3 +91,45 @@ def get_subscriptions(
         .filter(CitizenAlertSubscription.city == city)
         .all()
     )
+
+
+@router.post("/citizen/alerts/test-digest")
+def send_test_alert_digest(
+    ward_id: int = Query(..., ge=1),
+    email: str | None = Query(None),
+    db: Session = Depends(get_db),
+    user: dict = Depends(get_current_user),
+):
+    """Send an immediate hyperlocal AQI digest preview to the signed-in user or provided email."""
+    from app.models import Station
+    from app.services.attributor import get_current_aqi_for_ward
+    from app.services.citizen_notifier import aqi_to_category_lower
+    from app.services.notifier import send_email_notification
+
+    ward = db.query(Ward).filter(Ward.id == ward_id).first()
+    if not ward:
+        raise HTTPException(status_code=404, detail="Ward not found")
+
+    target_email = (email or user.get("email") or "").strip()
+    if not target_email:
+        raise HTTPException(status_code=400, detail="Provide an email address for digest delivery.")
+
+    stations = db.query(Station).filter(Station.city == ward.city, Station.active).all()
+    ward_aqi = get_current_aqi_for_ward(ward, db, stations=stations)
+    cat = aqi_to_category_lower(ward_aqi).title()
+    subject = f"AETHER Commute Digest · {ward.name} AQI {ward_aqi:.0f} ({cat})"
+    body = (
+        f"AETHER Hyperlocal Commute Digest ({ward.city})\n"
+        f"Ward: {ward.name}\n"
+        f"Current AQI: {ward_aqi:.0f} ({cat})\n"
+        f"Open /citizen to review your daily inhaled PM2.5 dose and cleanest departure window."
+    )
+    status = send_email_notification(subject=subject, body=body, to_email=target_email)
+    return {
+        "status": status,
+        "ward_name": ward.name,
+        "city": ward.city,
+        "aqi": round(ward_aqi),
+        "category": cat,
+        "subject": subject,
+    }

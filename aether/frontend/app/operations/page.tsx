@@ -357,10 +357,10 @@ export default function OperationsPage() {
     <AppShell>
       <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-6">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border-subtle pb-4">
+        <div className="rounded-2xl border border-border-subtle bg-surface-2/85 backdrop-blur-xl p-4 sm:p-5 shadow-lg flex flex-wrap items-center justify-between gap-4">
           <div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-xl font-bold text-text-primary tracking-tight">Operations & Dispatch</h1>
+              <h1 className="text-xl font-bold text-text-primary tracking-tight">Operations &amp; Dispatch</h1>
               <ProvenanceBadge sourceType="measured" label="Municipal Statutory Queue" />
             </div>
             <p className="text-xs text-text-muted mt-0.5">
@@ -382,9 +382,9 @@ export default function OperationsPage() {
                 <button
                   key={item.id}
                   onClick={() => setTab(item.id)}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer border active:scale-[0.98] ${
+                  className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer border active:scale-[0.98] ${
                     tab === item.id
-                      ? "bg-orange-500/15 border-orange-500/40 text-orange-800 dark:text-orange-400"
+                      ? "bg-orange-500/20 border-orange-500/50 text-orange-800 dark:text-orange-300 shadow-sm"
                       : "bg-surface-elevated border-border-subtle text-text-muted hover:text-text-primary"
                   }`}
                 >
@@ -405,21 +405,21 @@ export default function OperationsPage() {
         {/* Stats Strip */}
         {stats && (
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="p-3.5 rounded-xl surface-card">
-              <div className="text-[11px] text-text-muted">Open Actions</div>
-              <div className="text-2xl font-bold text-text-primary font-mono mt-0.5">{stats.open}</div>
+            <div className="p-4 rounded-2xl surface-card border-t-2 border-t-rose-500/60">
+              <div className="text-[11px] uppercase tracking-wider font-semibold text-text-muted">Open Actions</div>
+              <div className="text-2xl font-bold text-text-primary font-mono mt-1">{stats.open}</div>
             </div>
-            <div className="p-3.5 rounded-xl surface-card">
-              <div className="text-[11px] text-text-muted">Deployed</div>
-              <div className="text-2xl font-bold text-amber-500 font-mono mt-0.5">{stats.deployed}</div>
+            <div className="p-4 rounded-2xl surface-card border-t-2 border-t-amber-500/60">
+              <div className="text-[11px] uppercase tracking-wider font-semibold text-text-muted">Deployed</div>
+              <div className="text-2xl font-bold text-amber-500 font-mono mt-1">{stats.deployed}</div>
             </div>
-            <div className="p-3.5 rounded-xl surface-card">
-              <div className="text-[11px] text-text-muted">Resolved</div>
-              <div className="text-2xl font-bold text-emerald-500 font-mono mt-0.5">{stats.resolved}</div>
+            <div className="p-4 rounded-2xl surface-card border-t-2 border-t-emerald-500/60">
+              <div className="text-[11px] uppercase tracking-wider font-semibold text-text-muted">Resolved</div>
+              <div className="text-2xl font-bold text-emerald-500 font-mono mt-1">{stats.resolved}</div>
             </div>
-            <div className="p-3.5 rounded-xl surface-card">
-              <div className="text-[11px] text-text-muted">Total Logged</div>
-              <div className="text-2xl font-bold text-orange-500 font-mono mt-0.5">{stats.total}</div>
+            <div className="p-4 rounded-2xl surface-card border-t-2 border-t-orange-500/60">
+              <div className="text-[11px] uppercase tracking-wider font-semibold text-text-muted">Total Logged</div>
+              <div className="text-2xl font-bold text-orange-500 font-mono mt-1">{stats.total}</div>
             </div>
           </div>
         )}

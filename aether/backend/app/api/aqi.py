@@ -15,7 +15,7 @@ from app.database import get_db
 from app.models import Attribution, Reading, Station, Ward
 from app.schemas import HeatmapPoint, LiveAQIPoint, WardDetail, WardOut
 from app.services.attributor import get_current_aqi_for_ward
-from app.utils.aqi_utils import AQI_CATEGORIES, aqi_to_category, idw_interpolate
+from app.utils.aqi_utils import AQI_CATEGORIES, aqi_to_category, compute_indian_aqi, compute_sub_index, idw_interpolate
 
 router = APIRouter()
 
@@ -208,18 +208,44 @@ def get_landing_summary(
 
         avg_aqi = round(sum(r.aqi for r in measured if r.aqi is not None) / max(1, len(measured))) if measured else None
 
-        pollutant_totals = {"PM2.5": 0.0, "PM10": 0.0, "NO2": 0.0}
-        pollutant_counts = {"PM2.5": 0, "PM10": 0, "NO2": 0}
+        pollutant_totals = {"PM2.5": 0.0, "PM10": 0.0, "NO2": 0.0, "O3": 0.0, "SO2": 0.0}
+        pollutant_counts = {"PM2.5": 0, "PM10": 0, "NO2": 0, "O3": 0, "SO2": 0}
         for reading in measured:
-            for key, value in (("PM2.5", reading.pm25), ("PM10", reading.pm10), ("NO2", reading.no2)):
+            for key, value in (
+                ("PM2.5", reading.pm25),
+                ("PM10", reading.pm10),
+                ("NO2", reading.no2),
+                ("O3", reading.o3),
+                ("SO2", reading.so2),
+            ):
                 if value is not None:
                     pollutant_totals[key] += float(value)
                     pollutant_counts[key] += 1
-        dominant_pollutant = None
-        if pollutant_counts:
-            available = [key for key in pollutant_counts if pollutant_counts[key] > 0]
-            if available:
-                dominant_pollutant = max(available, key=lambda key: pollutant_totals[key] / pollutant_counts[key])
+
+        sub_indices: dict[str, float] = {}
+        avg_map = {
+            key: (pollutant_totals[key] / pollutant_counts[key])
+            for key in pollutant_counts
+            if pollutant_counts[key] > 0
+        }
+        if not avg_map:
+            from app.services.fetch_waqi import fetch_city_open_meteo_pollutants
+
+            om_aq = fetch_city_open_meteo_pollutants(city)
+            if om_aq:
+                for label, k in (("PM2.5", "pm25"), ("PM10", "pm10"), ("NO2", "no2"), ("O3", "o3"), ("SO2", "so2")):
+                    if om_aq.get(k) is not None:
+                        avg_map[label] = float(om_aq[k])  # type: ignore[arg-type]
+
+        for label, kw in (("PM2.5", "pm25"), ("PM10", "pm10"), ("NO2", "no2"), ("O3", "o3"), ("SO2", "so2")):
+            if label in avg_map:
+                idx = compute_sub_index(avg_map[label], kw)
+                if idx is not None:
+                    sub_indices[label] = float(idx)
+
+        dominant_pollutant = max(sub_indices, key=lambda k: sub_indices[k]) if sub_indices else (
+            max(avg_map, key=lambda k: avg_map[k]) if avg_map else None
+        )
 
         wards = db.query(Ward).filter(Ward.city == city).all()
         station_points = [
@@ -651,4 +677,151 @@ def retry_ingestion_job(
         "attempts": updated.attempts,
         "records_inserted": updated.records_inserted,
         "last_error": updated.last_error,
+    }
+
+
+@router.get("/aqi/anywhere")
+def get_anywhere_aqi(
+    q: Optional[str] = Query(None, min_length=1, max_length=120),
+    lat: Optional[float] = Query(None, ge=-90.0, le=90.0),
+    lon: Optional[float] = Query(None, ge=-180.0, le=180.0),
+    label: Optional[str] = Query(None, max_length=120),
+):
+    """
+    Live air quality lookup for ANY city/locality worldwide (or GPS lat/lon)
+    via Open-Meteo Geocoding + Copernicus CAMS Air Quality + Weather APIs.
+    """
+    import requests as http_requests
+
+    resolved_lat = lat
+    resolved_lon = lon
+    location_name = (label or "").strip()
+
+    if resolved_lat is None or resolved_lon is None:
+        if not q or not q.strip():
+            raise HTTPException(status_code=400, detail="Provide either 'q' or both 'lat' and 'lon'.")
+        try:
+            geo_resp = http_requests.get(
+                "https://geocoding-api.open-meteo.com/v1/search",
+                params={"name": q.strip(), "count": 1, "language": "en", "format": "json"},
+                timeout=8,
+            )
+            geo_resp.raise_for_status()
+            results = geo_resp.json().get("results") or []
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Geocoding service unavailable: {exc}")
+
+        if not results:
+            raise HTTPException(status_code=404, detail=f"No location matched '{q.strip()}'.")
+        top = results[0]
+        resolved_lat = float(top["latitude"])
+        resolved_lon = float(top["longitude"])
+        parts = [top.get("name"), top.get("admin1"), top.get("country")]
+        location_name = ", ".join([str(p) for p in parts if p])
+    elif not location_name:
+        location_name = f"{resolved_lat:.2f}°, {resolved_lon:.2f}°"
+
+    try:
+        aq_resp = http_requests.get(
+            "https://air-quality-api.open-meteo.com/v1/air-quality",
+            params={
+                "latitude": resolved_lat,
+                "longitude": resolved_lon,
+                "current": "pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide",
+                "hourly": "pm2_5,pm10",
+                "forecast_days": 1,
+                "timezone": "auto",
+            },
+            timeout=8,
+        )
+        aq_resp.raise_for_status()
+        aq_json = aq_resp.json()
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Air quality service unavailable: {exc}")
+
+    cur = aq_json.get("current") or {}
+    pm25 = float(cur["pm2_5"]) if cur.get("pm2_5") is not None else None
+    pm10 = float(cur["pm10"]) if cur.get("pm10") is not None else None
+    no2 = float(cur["nitrogen_dioxide"]) if cur.get("nitrogen_dioxide") is not None else None
+    o3 = float(cur["ozone"]) if cur.get("ozone") is not None else None
+    so2 = float(cur["sulphur_dioxide"]) if cur.get("sulphur_dioxide") is not None else None
+    co_mg = round(float(cur["carbon_monoxide"]) / 1000.0, 3) if cur.get("carbon_monoxide") is not None else None
+
+    aqi_val, category = compute_indian_aqi(pm25=pm25, pm10=pm10, no2=no2, so2=so2, co=co_mg, o3=o3)
+    if aqi_val is None:
+        category = "Unavailable"
+
+    sub_indices: dict[str, float] = {}
+    for pol_label, val, kw in (
+        ("PM2.5", pm25, "pm25"),
+        ("PM10", pm10, "pm10"),
+        ("NO2", no2, "no2"),
+        ("O3", o3, "o3"),
+        ("SO2", so2, "so2"),
+    ):
+        if val is not None:
+            sub = compute_sub_index(val, kw)
+            if sub is not None:
+                sub_indices[pol_label] = float(sub)
+    dominant_pollutant = max(sub_indices, key=lambda k: sub_indices[k]) if sub_indices else None
+
+    hourly = aq_json.get("hourly") or {}
+    h_times = hourly.get("time") or []
+    h_pm25 = hourly.get("pm2_5") or []
+    h_pm10 = hourly.get("pm10") or []
+    outlook = []
+    for idx in range(0, min(len(h_times), 24), 4):
+        p25 = float(h_pm25[idx]) if idx < len(h_pm25) and h_pm25[idx] is not None else None
+        p10 = float(h_pm10[idx]) if idx < len(h_pm10) and h_pm10[idx] is not None else None
+        h_aqi, _ = compute_indian_aqi(pm25=p25, pm10=p10)
+        if h_aqi is not None:
+            outlook.append({
+                "time": h_times[idx],
+                "aqi": round(h_aqi),
+                "pm25": round(p25, 1) if p25 is not None else None,
+            })
+
+    weather_data = None
+    try:
+        w_resp = http_requests.get(
+            "https://api.open-meteo.com/v1/forecast",
+            params={
+                "latitude": resolved_lat,
+                "longitude": resolved_lon,
+                "current": "temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m",
+            },
+            timeout=6,
+        )
+        if w_resp.ok:
+            wc = w_resp.json().get("current") or {}
+            weather_data = {
+                "temp_c": wc.get("temperature_2m"),
+                "humidity": wc.get("relative_humidity_2m"),
+                "wind_speed": wc.get("wind_speed_10m"),
+                "wind_dir": wc.get("wind_direction_10m"),
+            }
+    except Exception:
+        pass
+
+    return {
+        "query": q,
+        "location_name": location_name,
+        "lat": round(resolved_lat, 4),
+        "lon": round(resolved_lon, 4),
+        "aqi": round(aqi_val) if aqi_val is not None else None,
+        "category": category,
+        "dominant_pollutant": dominant_pollutant,
+        "pollutants": {
+            "pm25": round(pm25, 1) if pm25 is not None else None,
+            "pm10": round(pm10, 1) if pm10 is not None else None,
+            "no2": round(no2, 1) if no2 is not None else None,
+            "o3": round(o3, 1) if o3 is not None else None,
+            "so2": round(so2, 1) if so2 is not None else None,
+            "co": co_mg,
+        },
+        "weather": weather_data,
+        "forecast_outlook": outlook,
+        "source": "Open-Meteo Geocoding + Copernicus CAMS Air Quality",
+        "source_type": "modelled",
+        "fetched_at": datetime.now(timezone.utc).isoformat(),
     }

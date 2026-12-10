@@ -35,6 +35,48 @@ CITY_BOUNDS: dict[str, tuple[float, float, float, float]] = {
 
 WAQI_BOUNDS_URL = "https://api.waqi.info/map/bounds/"
 WAQI_FEED_URL = "https://api.waqi.info/feed/{station}/"
+OPEN_METEO_AQ_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
+
+CITY_CENTERS: dict[str, tuple[float, float]] = {
+    "Kolkata": (22.5726, 88.3639),
+    "Delhi": (28.6139, 77.2090),
+    "Mumbai": (19.0760, 72.8777),
+}
+
+
+def fetch_city_open_meteo_pollutants(city: str) -> dict[str, float | None] | None:
+    """
+    Fetch city-level real-time pollutant concentrations from Open-Meteo Air Quality API
+    (free, keyless Copernicus CAMS / atmospheric model) to fill missing WAQI map-bounds channels.
+    """
+    coords = CITY_CENTERS.get(city)
+    if not coords:
+        return None
+    lat, lon = coords
+    try:
+        resp = requests.get(
+            OPEN_METEO_AQ_URL,
+            params={
+                "latitude": lat,
+                "longitude": lon,
+                "current": "pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide",
+            },
+            timeout=8,
+        )
+        resp.raise_for_status()
+        cur = resp.json().get("current") or {}
+        co_ug = cur.get("carbon_monoxide")
+        return {
+            "pm25": float(cur["pm2_5"]) if cur.get("pm2_5") is not None else None,
+            "pm10": float(cur["pm10"]) if cur.get("pm10") is not None else None,
+            "no2": float(cur["nitrogen_dioxide"]) if cur.get("nitrogen_dioxide") is not None else None,
+            "o3": float(cur["ozone"]) if cur.get("ozone") is not None else None,
+            "so2": float(cur["sulphur_dioxide"]) if cur.get("sulphur_dioxide") is not None else None,
+            "co": round(float(co_ug) / 1000.0, 3) if co_ug is not None else None,
+        }
+    except Exception as e:
+        logger.debug(f"Open-Meteo AQ pollutant fetch skipped for {city}: {e}")
+        return None
 
 
 def fetch_waqi_bounds(city: str) -> list[dict] | None:
@@ -171,7 +213,8 @@ def upsert_waqi_readings(city: str, stations_raw: list[dict], db: Session) -> in
         return 0
 
     inserted = 0
-    datetime.now(timezone.utc)
+    aq_fallback: dict[str, float | None] | None = None
+    aq_attempted = False
 
     for raw in stations_raw:
         parsed = parse_waqi_station(raw)
@@ -195,20 +238,34 @@ def upsert_waqi_readings(city: str, stations_raw: list[dict], db: Session) -> in
         if exists:
             continue
 
+        missing_pollutants = any(parsed[k] is None for k in ("pm25", "pm10", "no2", "o3"))
+        if missing_pollutants and not aq_attempted:
+            aq_attempted = True
+            aq_fallback = fetch_city_open_meteo_pollutants(city)
+
+        enriched = False
+        pollutant_vals: dict[str, float | None] = {}
+        for k in ("pm25", "pm10", "no2", "so2", "co", "o3"):
+            val = parsed[k]
+            if val is None and aq_fallback and aq_fallback.get(k) is not None:
+                val = aq_fallback[k]
+                enriched = True
+            pollutant_vals[k] = val
+
         age_mins = (datetime.now(timezone.utc).replace(tzinfo=None) - parsed["measured_at"]).total_seconds() / 60.0
         q_flag = "stale" if age_mins > 180 else ("delayed" if age_mins > 60 else "valid")
         reading = Reading(
             station_id=best_station.id,
             measured_at=parsed["measured_at"],
-            pm25=parsed["pm25"],
-            pm10=parsed["pm10"],
-            no2=parsed["no2"],
-            so2=parsed["so2"],
-            co=parsed["co"],
-            o3=parsed["o3"],
+            pm25=pollutant_vals["pm25"],
+            pm10=pollutant_vals["pm10"],
+            no2=pollutant_vals["no2"],
+            so2=pollutant_vals["so2"],
+            co=pollutant_vals["co"],
+            o3=pollutant_vals["o3"],
             aqi=parsed["aqi"],
             category=parsed["category"],
-            source="waqi",
+            source="waqi+open_meteo_aq" if enriched else "waqi",
             quality_flag=q_flag,
         )
         db.add(reading)

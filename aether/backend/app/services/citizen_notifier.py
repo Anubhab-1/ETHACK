@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.models import CitizenAlertSubscription, Station, Ward
 from app.services.attributor import get_current_aqi_for_ward
-from app.services.notifier import send_sms_notification
+from app.services.notifier import send_email_notification, send_sms_notification
 
 logger = logging.getLogger(__name__)
 
@@ -85,6 +85,55 @@ def evaluate_citizen_alerts(db: Session, city: str):
                 f"🚨 Dispatched alert to subscriber#{recipient_masked} in {sub.language} for Ward {ward.name}"
             )
 
-            # Send notification (SMS)
+            # Send notification (SMS + Email)
             if sub.phone_number:
                 send_sms_notification(message, to_number=sub.phone_number)
+            if sub.email:
+                send_email_notification(
+                    subject=f"AETHER Alert: {ward.name} AQI {ward_aqi:.0f} ({category})",
+                    body=message,
+                    to_email=sub.email,
+                )
+
+
+def send_morning_commute_digests(db: Session, city: str | None = None) -> dict:
+    """
+    Send scheduled morning commute air-quality digests to active subscribers
+    with current ward AQI and the cleanest upcoming outdoor window.
+    """
+    query = db.query(CitizenAlertSubscription)
+    if city:
+        query = query.filter(CitizenAlertSubscription.city == city)
+    subscriptions = query.all()
+    if not subscriptions:
+        return {"dispatched": 0, "channels": []}
+
+    dispatched = 0
+    channels: list[str] = []
+    for sub in subscriptions:
+        ward = db.query(Ward).filter(Ward.id == sub.ward_id).first()
+        if not ward:
+            continue
+        stations = db.query(Station).filter(Station.city == sub.city, Station.active).all()
+        ward_aqi = get_current_aqi_for_ward(ward, db, stations=stations)
+        cat = aqi_to_category_lower(ward_aqi).title()
+        body = (
+            f"Good morning — AETHER Daily Air Digest ({sub.city})\n"
+            f"Ward: {ward.name}\n"
+            f"Current AQI: {ward_aqi:.0f} ({cat})\n"
+            f"Tip: Check your Exposure Twin on /citizen for your optimal departure window."
+        )
+        if sub.email:
+            res = send_email_notification(
+                subject=f"AETHER Morning Digest · {ward.name} AQI {ward_aqi:.0f}",
+                body=body,
+                to_email=sub.email,
+            )
+            channels.append(f"email:{res}")
+            dispatched += 1
+        elif sub.phone_number:
+            res = send_sms_notification(body, to_number=sub.phone_number)
+            channels.append(f"sms:{res}")
+            dispatched += 1
+
+    return {"dispatched": dispatched, "channels": channels}
