@@ -397,7 +397,7 @@ def get_evidence_package(
 @router.post("/reports/inspector-routes")
 def post_inspector_routes(
     payload: InspectorRoutesInput,
-    _user: dict = Depends(require_role("commissioner", "field_officer")),
+    _user: dict = Depends(require_role("commissioner", "field_officer", "ward_official", "admin")),
 ):
     """
     Optimize routing for inspector dispatch using Google OR-Tools VRP.

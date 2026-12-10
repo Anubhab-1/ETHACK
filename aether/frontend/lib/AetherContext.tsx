@@ -138,7 +138,6 @@ export function AetherProvider({ children }: { children: React.ReactNode }) {
     authUser?.role === "commissioner" ||
     authUser?.role === "admin" ||
     authUser?.role === "ward_official" ||
-    authUser?.role === "technician" ||
     authUser?.role === "field_officer";
   const openAuthModal = useCallback(() => {
     if (typeof window !== "undefined") {

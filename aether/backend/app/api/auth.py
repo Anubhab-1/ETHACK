@@ -502,7 +502,7 @@ def require_role(*allowed_roles: str) -> Callable:
                 _WARNED_AUTH_BYPASS = True
             return None
         user = get_current_user(authorization, aether_session, db)
-        if allowed_roles and user.get("role") not in allowed_roles:
+        if allowed_roles and user.get("role") not in allowed_roles and user.get("role") != "admin":
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"Requires one of roles: {', '.join(allowed_roles)}",
