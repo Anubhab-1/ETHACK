@@ -13,7 +13,8 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends \
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel \
-    && pip install --no-cache-dir --default-timeout=120 --retries=5 -r requirements.txt
+    && pip install --no-cache-dir --default-timeout=120 --retries=5 -r requirements.txt \
+    && rm -rf /usr/local/lib/python*/ensurepip
 
 COPY . .
 
