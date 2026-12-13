@@ -168,7 +168,7 @@ export function SatelliteCalibration({ city }: SatelliteCalibrationProps) {
                 <Tooltip
                   contentStyle={{ backgroundColor: "var(--surface-2)", borderColor: "var(--border-subtle)", borderRadius: "8px", color: "var(--text-primary)" }}
                   labelStyle={{ fontSize: "10px", fontWeight: "bold", color: "var(--text-primary)" }}
-                  itemStyle={{ fontSize: "10px" }}
+                  itemStyle={{ fontSize: "10px", color: "var(--text-primary)" }}
                 />
                 <Scatter name="Wards" dataKey="satellite_no2" fill="#f97316" shape="circle" />
                 <Line
@@ -198,6 +198,8 @@ export function SatelliteCalibration({ city }: SatelliteCalibrationProps) {
                     <ReferenceLine y={0} stroke="var(--border-subtle)" />
                     <Tooltip
                       contentStyle={{ backgroundColor: "var(--surface-2)", borderColor: "var(--border-subtle)", borderRadius: "8px", fontSize: "10px", color: "var(--text-primary)" }}
+                      labelStyle={{ fontSize: "10px", fontWeight: "bold", color: "var(--text-primary)" }}
+                      itemStyle={{ fontSize: "10px", color: "var(--text-primary)" }}
                       formatter={(value: unknown) => [`${value}`, "Drift Residual"]}
                       labelFormatter={(_, payload) => payload?.[0]?.payload?.ward_name || "Ward"}
                     />

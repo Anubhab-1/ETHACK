@@ -718,6 +718,7 @@ export default function DashboardPage() {
       });
     } catch (e) {
       if (reqId !== wardReqIdRef.current) return;
+      if (e instanceof Error && e.name === "AbortError") return;
       console.error("Failed to load ward details:", e);
       setSelectedWard(null);
       setWardError("Could not load ward intelligence. Please try again.");
@@ -976,9 +977,9 @@ export default function DashboardPage() {
             {/* Unified Non-Overlapping Desktop HUD Row + Timeline Scrubber */}
             {!loading && (
               <>
-                <div className="hidden md:flex absolute top-3 inset-x-3 z-[820] items-start justify-between gap-3 pointer-events-none">
+                <div className="hidden md:flex absolute top-3 inset-x-3 z-[820] items-start justify-between gap-2 xl:gap-3 pointer-events-none">
                   {/* Left: Tactical Deck */}
-                  <div className="shrink-0 max-h-[calc(100vh-14.5rem)] overflow-y-auto pr-1 pointer-events-auto">
+                  <div className={`shrink-0 max-h-[calc(100vh-14.5rem)] overflow-y-auto pr-1 pointer-events-auto ${selectedWard ? "hidden xl:block" : ""}`}>
                     {!cleanCanvas && (
                       <MapLayersPanel
                         city={city}
@@ -1079,7 +1080,7 @@ export default function DashboardPage() {
 
                   {/* Right: Telemetry Status + Policy Simulator */}
                   <div className="shrink-0 flex flex-col items-end gap-2">
-                    <div className="flex items-center gap-2 rounded-full px-3.5 py-1.5 bg-white/88 dark:bg-[#091020]/84 backdrop-blur-2xl border border-slate-900/12 dark:border-white/[0.14] shadow-xl text-[11px] font-mono text-slate-700 dark:text-[#CBD5E1] pointer-events-auto">
+                    <div className={`${selectedWard ? "hidden xl:flex" : "flex"} items-center gap-2 rounded-full px-3.5 py-1.5 bg-white/88 dark:bg-[#091020]/84 backdrop-blur-2xl border border-slate-900/12 dark:border-white/[0.14] shadow-xl text-[11px] font-mono text-slate-700 dark:text-[#CBD5E1] pointer-events-auto`}>
                       <span className={`w-1.5 h-1.5 rounded-full ${usingMock ? "bg-amber-500" : "bg-emerald-500 animate-pulse"}`} />
                       {usingMock && (
                         <span className="text-amber-700 dark:text-amber-300 font-semibold">Demo data ·</span>

@@ -157,7 +157,7 @@ function MapHudControls({
   const center = CITY_CENTERS[city] || CITY_CENTERS.Kolkata;
 
   return (
-    <div className="leaflet-bottom leaflet-right pointer-events-none !bottom-32 sm:!bottom-24 !right-3 z-[750] flex flex-col items-end gap-2">
+    <div className="absolute bottom-32 sm:bottom-24 right-3 z-[750] pointer-events-none flex flex-col items-end gap-2">
       <div
         className="pointer-events-auto inline-flex items-center p-0.5 rounded-xl border border-slate-900/12 dark:border-white/15 bg-white/88 dark:bg-[#091020]/84 backdrop-blur-xl shadow-lg text-[10px] font-semibold"
         role="group"

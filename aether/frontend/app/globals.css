@@ -245,6 +245,27 @@ h1, h2, h3 {
   border-left: 1px solid var(--aether-border);
 }
 
+html[data-theme="light"] .glass-card {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(15, 23, 42, 0.1);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+html[data-theme="light"] .glass-card:hover {
+  border-color: rgba(234, 88, 12, 0.28);
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+html[data-theme="light"] .glass-card-accent {
+  background: rgba(234, 88, 12, 0.06);
+  border-color: rgba(234, 88, 12, 0.22);
+}
+
+html[data-theme="light"] .glass-panel {
+  background: rgba(255, 255, 255, 0.96);
+  border-left: 1px solid rgba(15, 23, 42, 0.1);
+}
+
 /* ── Premium Card ──────────────────────────────────────────────── */
 .card-premium {
   background: linear-gradient(135deg, rgba(15, 22, 35, 0.9) 0%, rgba(8, 13, 22, 0.95) 100%);
@@ -573,6 +594,12 @@ html[data-theme="light"] .leaflet-tooltip-top::before {
 
 html[data-theme="light"] .leaflet-tooltip-bottom::before {
   border-bottom-color: rgba(255, 255, 255, 0.96) !important;
+}
+
+/* Keep Leaflet built-in zoom/attribution controls below HUD pills (820) and PolicySimulatorDrawer (1050) */
+.leaflet-top,
+.leaflet-bottom {
+  z-index: 700 !important;
 }
 
 .leaflet-tooltip-left::before {
