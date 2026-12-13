@@ -504,10 +504,11 @@ def get_intervention_history_for_ward(
 
 
 try:
-    from causalimpact import CausalImpact as pyCausalImpact
+    from causalimpact import CausalImpact as pyCausalImpact  # type: ignore[import-not-found]
 
     CAUSALIMPACT_AVAILABLE = True
 except ImportError:
+    pyCausalImpact = None  # type: ignore[assignment]
     CAUSALIMPACT_AVAILABLE = False
     logger.info(
         "causalimpact package not installed. CausalImpactAnalyzer will use mathematical BSTS fallback."
