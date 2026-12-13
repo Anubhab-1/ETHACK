@@ -54,6 +54,7 @@ function formatUpdatedStatus(iso?: string): { text: string; delayed: boolean } {
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
+    timeZone: "Asia/Kolkata",
   });
   return {
     text: `Updated ${formatted}`,
