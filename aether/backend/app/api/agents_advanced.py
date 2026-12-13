@@ -81,7 +81,7 @@ async def run_advanced_deliberation(
         run_attribution_for_ward,
     )
 
-    current_aqi = get_current_aqi_for_ward(ward, db)
+    current_aqi = get_current_aqi_for_ward(ward, db) or 0.0
     attribution = run_attribution_for_ward(ward, db)
 
     # 3. Predict forecast

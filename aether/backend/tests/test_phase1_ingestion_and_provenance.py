@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from app.api.auth import create_access_token
-from app.models import IngestionJob, IngestionRawPayload, Reading, Station, Weather
+from app.models import IngestionRawPayload, Reading, Station, Weather
 from app.services.fetch_weather import get_current_weather, upsert_weather
 from app.services.ingestion_queue import enqueue_ingestion_job, process_due_jobs, run_ingestion_job
 

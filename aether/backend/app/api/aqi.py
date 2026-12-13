@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import math
 import time
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Literal, Optional, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func
@@ -15,7 +14,7 @@ from app.database import get_db
 from app.models import Attribution, Reading, Station, Ward
 from app.schemas import HeatmapPoint, LiveAQIPoint, WardDetail, WardOut
 from app.services.attributor import get_current_aqi_for_ward
-from app.utils.aqi_utils import AQI_CATEGORIES, aqi_to_category, compute_indian_aqi, compute_sub_index, idw_interpolate
+from app.utils.aqi_utils import aqi_to_category, compute_indian_aqi, compute_sub_index, idw_interpolate
 
 router = APIRouter()
 
@@ -143,7 +142,10 @@ def get_live_aqi(
                 no2=None if is_expired else (reading.no2 if reading else None),
                 measured_at=reading.measured_at if reading else None,
                 source=src_name,
-                source_type=src_type,
+                source_type=cast(
+                    Literal["measured", "modelled", "interpolated", "stale", "unavailable"],
+                    src_type,
+                ),
                 quality=qual,
                 freshness_minutes=freshness_mins,
                 delayed=is_delayed,
@@ -196,13 +198,13 @@ def get_landing_summary(
         now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
         measured = []
         stale_count = 0
-        latest_times = []
+        reading_timestamps: list[datetime] = []
         for reading in latest_readings:
             if reading.aqi is None or not reading.measured_at:
                 continue
             measured_at = reading.measured_at.replace(tzinfo=None) if reading.measured_at.tzinfo else reading.measured_at
             freshness_minutes = max(0, int((now_naive - measured_at).total_seconds() // 60))
-            latest_times.append(reading.measured_at)
+            reading_timestamps.append(reading.measured_at)
             if freshness_minutes <= 360:
                 measured.append(reading)
             if freshness_minutes > 120:
@@ -257,14 +259,14 @@ def get_landing_summary(
             for r in measured
             if r.aqi is not None
         ]
-        ward_values = []
+        ward_values: list[dict[str, Any]] = []
         for ward in wards:
             interpolated = idw_interpolate(ward.lat, ward.lon, station_points, power=2.0)
             if interpolated is not None:
                 ward_values.append({"ward_id": ward.id, "ward_no": ward.ward_no, "ward_name": ward.name, "lat": ward.lat, "lon": ward.lon, "aqi": round(interpolated)})
 
-        peak_ward = max(ward_values, key=lambda ward: ward["aqi"]) if ward_values else None
-        cleanest_ward = min(ward_values, key=lambda ward: ward["aqi"]) if ward_values else None
+        peak_ward = max(ward_values, key=lambda ward: float(ward["aqi"])) if ward_values else None
+        cleanest_ward = min(ward_values, key=lambda ward: float(ward["aqi"])) if ward_values else None
 
         weather = (
             db.query(Weather)
@@ -273,7 +275,7 @@ def get_landing_summary(
             .first()
         )
 
-        latest_timestamp = max(latest_times) if latest_times else None
+        latest_timestamp = max(reading_timestamps) if reading_timestamps else None
         forecast_outlook = []
         cleanest_window = None
         try:
@@ -419,7 +421,10 @@ def get_aqi_heatmap(
                 svi_index=ward.svi_index,
                 measured_at=latest_ts,
                 source=hm_src,
-                source_type=hm_src_type,
+                source_type=cast(
+                    Literal["measured", "modelled", "interpolated", "stale", "unavailable"],
+                    hm_src_type,
+                ),
                 quality=hm_qual,
                 refresh_status=refresh_status,
             )
@@ -698,9 +703,14 @@ def get_anywhere_aqi(
     resolved_lat = lat
     resolved_lon = lon
     location_name = (label or "").strip()
+    q_clean = (q or "").strip()
+
+    if resolved_lat is None or resolved_lon is None:
+        if not q_clean:
+            raise HTTPException(status_code=400, detail="Provide either 'q' or both 'lat' and 'lon'.")
 
     cache_key = (
-        f"q:{q.strip().lower()}"
+        f"q:{q_clean.lower()}"
         if resolved_lat is None or resolved_lon is None
         else f"ll:{round(resolved_lat, 2)}:{round(resolved_lon, 2)}"
     )
@@ -709,12 +719,10 @@ def get_anywhere_aqi(
         return cached_entry[1]
 
     if resolved_lat is None or resolved_lon is None:
-        if not q or not q.strip():
-            raise HTTPException(status_code=400, detail="Provide either 'q' or both 'lat' and 'lon'.")
         try:
             geo_resp = http_requests.get(
                 "https://geocoding-api.open-meteo.com/v1/search",
-                params={"name": q.strip(), "count": 1, "language": "en", "format": "json"},
+                params={"name": q_clean, "count": "1", "language": "en", "format": "json"},
                 timeout=6,
             )
             geo_resp.raise_for_status()
@@ -723,7 +731,7 @@ def get_anywhere_aqi(
             raise HTTPException(status_code=502, detail=f"Geocoding service unavailable: {exc}")
 
         if not results:
-            raise HTTPException(status_code=404, detail=f"No location matched '{q.strip()}'.")
+            raise HTTPException(status_code=404, detail=f"No location matched '{q_clean}'.")
         top = results[0]
         resolved_lat = float(top["latitude"])
         resolved_lon = float(top["longitude"])

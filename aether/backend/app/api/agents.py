@@ -72,7 +72,7 @@ def run_agent_consensus(
     if not ward:
         raise HTTPException(status_code=404, detail="Ward not found")
 
-    aqi = get_current_aqi_for_ward(ward, db)
+    aqi = get_current_aqi_for_ward(ward, db) or 0.0
     weather = (
         db.query(Weather)
         .filter(Weather.city == ward.city)

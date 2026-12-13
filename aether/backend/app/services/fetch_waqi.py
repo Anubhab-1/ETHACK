@@ -57,8 +57,8 @@ def fetch_city_open_meteo_pollutants(city: str) -> dict[str, float | None] | Non
         resp = requests.get(
             OPEN_METEO_AQ_URL,
             params={
-                "latitude": lat,
-                "longitude": lon,
+                "latitude": str(lat),
+                "longitude": str(lon),
                 "current": "pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide",
             },
             timeout=8,
@@ -163,10 +163,12 @@ def parse_waqi_station(raw: dict) -> dict | None:
 
         # Parse timestamp from station.time (map/bounds) or top-level time (feed)
         time_info = raw.get("time") or raw.get("station", {}).get("time") or {}
+        stime: str | None = None
         if isinstance(time_info, str):
             stime = time_info
-        else:
-            stime = time_info.get("stime") or time_info.get("iso") or time_info.get("s")
+        elif isinstance(time_info, dict):
+            raw_stime = time_info.get("stime") or time_info.get("iso") or time_info.get("s")
+            stime = str(raw_stime) if raw_stime else None
         measured_at = None
         if stime:
             try:

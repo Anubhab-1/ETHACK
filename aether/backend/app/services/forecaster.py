@@ -706,6 +706,12 @@ def predict_aqi(ward: Ward, db: Session) -> list[dict]:
         if any(h in empirical_q90 for h in xgb_anchors)
         else None
     )
+    avg_emp_rmse = (
+        sum(empirical_rmse[h] for h in xgb_anchors if h in empirical_rmse)
+        / max(1, sum(1 for h in xgb_anchors if h in empirical_rmse))
+        if any(h in empirical_rmse for h in xgb_anchors)
+        else None
+    )
     active_version = (
         next((model_versions[h] for h in sorted(xgb_anchors.keys()) if h in model_versions), "xgboost-weather-v1")
         if use_xgb_blend

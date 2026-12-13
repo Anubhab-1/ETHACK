@@ -409,8 +409,11 @@ def simulate_intervention(
             r.station_id: r.aqi for r in latest_rows if r.aqi is not None
         }
 
-    current_aqi = get_current_aqi_for_ward(
-        ward, db, stations=stations, latest_readings=latest_readings
+    current_aqi = (
+        get_current_aqi_for_ward(
+            ward, db, stations=stations, latest_readings=latest_readings
+        )
+        or 0.0
     )
 
     # AQI reduction from intervention

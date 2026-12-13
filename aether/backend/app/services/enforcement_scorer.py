@@ -114,8 +114,8 @@ def recompute_enforcement_queue(city: str, db: Session, limit: int = 20):
     for ward in wards:
         try:
             current_aqi = get_current_aqi_for_ward(ward, db)
-            if current_aqi < 50:
-                continue  # Skip wards with good air quality
+            if current_aqi is None or current_aqi < 50:
+                continue  # Skip wards with good or unavailable air quality
 
             # Get latest attribution (or compute fresh)
             attribution_rec = (
@@ -222,7 +222,7 @@ def detect_spikes_and_auto_escalate(db: Session, city: str = "Kolkata") -> int:
     for ward in wards:
         try:
             current_aqi = get_current_aqi_for_ward(ward, db)
-            if current_aqi < 200:
+            if current_aqi is None or current_aqi < 200:
                 continue  # Only check moderate/severe conditions
 
             # Check if there is an existing open action

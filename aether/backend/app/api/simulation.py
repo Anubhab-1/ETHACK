@@ -146,8 +146,11 @@ def evaluate_simulation(req: SimulationRequest, db: Session = Depends(get_db)):
     current_aqis = {}
     attributions = {}
     for w in wards:
-        aqi = get_current_aqi_for_ward(
-            w, db, stations=stations, latest_readings=latest_readings
+        aqi = (
+            get_current_aqi_for_ward(
+                w, db, stations=stations, latest_readings=latest_readings
+            )
+            or 0.0
         )
         current_aqis[w.id] = aqi
         # Run local source attribution to check weights
@@ -303,6 +306,8 @@ def get_satellite_calibration(
         ground_aqi = get_current_aqi_for_ward(
             w, db, stations=stations, latest_readings=latest_readings
         )
+        if ground_aqi is None:
+            continue
 
         # Find nearest satellite pixel
         nearest_pixel = None

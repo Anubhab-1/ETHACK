@@ -6,9 +6,7 @@ import logging
 import math
 from datetime import datetime, timedelta, timezone
 
-import numpy as np
 import pandas as pd
-import pytest
 
 from app.models import Reading, Ward, Weather
 from app.services import forecaster

@@ -67,6 +67,8 @@ def evaluate_citizen_alerts(db: Session, city: str):
 
         # Compute hyperlocal interpolated AQI for this ward
         ward_aqi = get_current_aqi_for_ward(ward, db, stations=stations)
+        if ward_aqi is None:
+            continue
 
         # Check threshold
         threshold = NOTIFY_LEVEL_THRESHOLDS.get(sub.notify_level.lower(), 201.0)
@@ -116,6 +118,8 @@ def send_morning_commute_digests(db: Session, city: str | None = None) -> dict:
             continue
         stations = db.query(Station).filter(Station.city == sub.city, Station.active).all()
         ward_aqi = get_current_aqi_for_ward(ward, db, stations=stations)
+        if ward_aqi is None:
+            continue
         cat = aqi_to_category_lower(ward_aqi).title()
         body = (
             f"Good morning — AETHER Daily Air Digest ({sub.city})\n"

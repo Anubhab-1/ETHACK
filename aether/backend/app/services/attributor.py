@@ -23,7 +23,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models import Attribution, Reading, Station, Ward, Weather
-from app.utils.aqi_utils import DEFAULT_AQI, idw_interpolate
+from app.utils.aqi_utils import idw_interpolate
 
 logger = logging.getLogger(__name__)
 
@@ -503,7 +503,7 @@ def run_attribution_for_ward(ward: Ward, db: Session) -> dict:
         "is_rush_hour": 7 <= now.hour <= 10 or 17 <= now.hour <= 20,
     }
 
-    aqi = get_current_aqi_for_ward(ward, db)
+    aqi = get_current_aqi_for_ward(ward, db) or 0.0
     weather = get_current_weather_for_ward(ward, db)
     pm10 = aqi * 0.85  # estimate if not available
 

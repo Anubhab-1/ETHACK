@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.api.aqi import AQI_CATEGORIES, idw_interpolate
+from app.utils.aqi_utils import AQI_CATEGORIES, idw_interpolate
 from app.config import get_settings
 from app.database import get_db
 from app.models import AdvisoryLog, EnforcementAction, Reading, Station, Ward, Weather
@@ -51,7 +51,10 @@ def get_aqi_for_location(lat: float | None, lon: float | None, db: Session) -> t
         nearest = min(
             wards, key=lambda w: math.sqrt((w.lat - lat) ** 2 + (w.lon - lon) ** 2)
         )
-        aqi = get_current_aqi_for_ward(nearest, db)
+        maybe_aqi = get_current_aqi_for_ward(nearest, db)
+        if maybe_aqi is None:
+            return None, "Unknown"
+        aqi = maybe_aqi
 
     if aqi is None:
         return None, "Unknown"
@@ -454,7 +457,11 @@ def get_briefing(city: str = Query("Kolkata"), db: Session = Depends(get_db)):
 
     wards = db.query(Ward).filter(Ward.city == city).all()
 
-    ward_aqis = [(w, idw_interpolate(w.lat, w.lon, station_points)) for w in wards]
+    ward_aqis: list[tuple[Ward, float]] = [
+        (w, val)
+        for w in wards
+        if (val := idw_interpolate(w.lat, w.lon, station_points)) is not None
+    ]
     ward_aqis.sort(key=lambda x: x[1], reverse=True)
     top_hotspots = ward_aqis[:3]
     if len(top_hotspots) < 2:

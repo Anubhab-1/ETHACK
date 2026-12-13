@@ -78,7 +78,7 @@ def _fallback_open_meteo_aq_readings(city: str, db: Session) -> int:
     from datetime import datetime, timezone
     from app.models import Reading, Station
     from app.services.fetch_waqi import fetch_city_open_meteo_pollutants
-    from app.utils.aqi_utils import aqi_to_category, compute_indian_aqi
+    from app.utils.aqi_utils import compute_indian_aqi
 
     aq = fetch_city_open_meteo_pollutants(city)
     if not aq:

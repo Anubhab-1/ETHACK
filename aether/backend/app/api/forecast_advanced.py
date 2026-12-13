@@ -396,7 +396,7 @@ async def get_advanced_forecast(
             for i in range(hours):
                 pred_val = float(mean_pred[i])
                 # Scale prediction to realistic AQI bounds based on current AQI
-                scale_factor = current_aqi / max(1.0, float(mean_pred[0]))
+                scale_factor = float(current_aqi or 100.0) / max(1.0, float(mean_pred[0]))
                 aqi_pred = max(20.0, min(500.0, pred_val * scale_factor))
 
                 std_val = float(std_arr[i]) if float(std_arr[i]) > 1.0 else 5.0

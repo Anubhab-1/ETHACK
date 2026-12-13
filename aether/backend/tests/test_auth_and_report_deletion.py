@@ -370,7 +370,6 @@ def test_refresh_rejected_after_logout_and_change_password_invalidates_other_ses
 
 def test_jwt_alg_pinned_and_db_role_is_active_checked_per_request(client, db):
     import base64
-    import json
     import jwt as pyjwt
     from app.api.auth import _get_jwt_secret
 

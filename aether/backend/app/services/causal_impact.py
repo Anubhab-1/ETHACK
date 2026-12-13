@@ -49,11 +49,11 @@ def _fetch_open_meteo_historical_series(lat: float, lon: float, days: int) -> Li
         resp = requests.get(
             "https://air-quality-api.open-meteo.com/v1/air-quality",
             params={
-                "latitude": lat,
-                "longitude": lon,
+                "latitude": str(lat),
+                "longitude": str(lon),
                 "hourly": "pm2_5,pm10",
-                "past_days": min(60, max(14, days)),
-                "forecast_days": 1,
+                "past_days": str(min(60, max(14, days))),
+                "forecast_days": "1",
                 "timezone": "UTC",
             },
             timeout=10,

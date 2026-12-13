@@ -115,7 +115,7 @@ def send_test_alert_digest(
         raise HTTPException(status_code=400, detail="Provide an email address for digest delivery.")
 
     stations = db.query(Station).filter(Station.city == ward.city, Station.active).all()
-    ward_aqi = get_current_aqi_for_ward(ward, db, stations=stations)
+    ward_aqi = get_current_aqi_for_ward(ward, db, stations=stations) or 0.0
     cat = aqi_to_category_lower(ward_aqi).title()
     subject = f"AETHER Commute Digest · {ward.name} AQI {ward_aqi:.0f} ({cat})"
     body = (
