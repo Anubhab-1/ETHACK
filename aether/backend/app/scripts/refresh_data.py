@@ -74,29 +74,58 @@ def _backfill_missing_pollutants(city: str, db: Session) -> None:
 
 
 def _fallback_open_meteo_aq_readings(city: str, db: Session) -> int:
-    """Insert Open-Meteo Air Quality readings for a city when WAQI is temporarily unreachable."""
-    from datetime import datetime, timezone
+    """Insert Open-Meteo Air Quality readings per station when WAQI is temporarily unreachable."""
+    from datetime import datetime, timedelta, timezone
     from app.models import Reading, Station
-    from app.services.fetch_waqi import fetch_city_open_meteo_pollutants
+    from app.services.fetch_waqi import (
+        fetch_city_open_meteo_pollutants,
+        fetch_stations_open_meteo_pollutants,
+    )
     from app.utils.aqi_utils import compute_indian_aqi
 
-    aq = fetch_city_open_meteo_pollutants(city)
-    if not aq:
-        return 0
-    aqi_val, cat = compute_indian_aqi(
-        pm25=aq.get("pm25"),
-        pm10=aq.get("pm10"),
-        no2=aq.get("no2"),
-        so2=aq.get("so2"),
-        co=aq.get("co"),
-        o3=aq.get("o3"),
-    )
-    if aqi_val is None:
-        return 0
     stations = db.query(Station).filter(Station.city == city, Station.active).all()
+    if not stations:
+        return 0
+
     now = datetime.now(timezone.utc).replace(tzinfo=None, second=0, microsecond=0)
+    fresh_cutoff = now - timedelta(minutes=180)
+    station_ids = [s.id for s in stations]
+    fresh_waqi_station_ids = {
+        row[0]
+        for row in db.query(Reading.station_id)
+        .filter(
+            Reading.station_id.in_(station_ids),
+            Reading.source.in_(["waqi", "waqi+open_meteo_aq"]),
+            Reading.measured_at >= fresh_cutoff,
+        )
+        .distinct()
+        .all()
+    }
+
+    station_aq_map = fetch_stations_open_meteo_pollutants(stations)
+    city_fallback_aq: dict[str, float | None] | None = None
+    if not station_aq_map:
+        city_fallback_aq = fetch_city_open_meteo_pollutants(city)
+        if not city_fallback_aq:
+            return 0
+
     inserted = 0
     for st in stations:
+        if st.id in fresh_waqi_station_ids:
+            continue
+        aq = station_aq_map.get(st.id) or city_fallback_aq
+        if not aq:
+            continue
+        aqi_val, cat = compute_indian_aqi(
+            pm25=aq.get("pm25"),
+            pm10=aq.get("pm10"),
+            no2=aq.get("no2"),
+            so2=aq.get("so2"),
+            co=aq.get("co"),
+            o3=aq.get("o3"),
+        )
+        if aqi_val is None:
+            continue
         db.add(Reading(
             station_id=st.id,
             measured_at=now,

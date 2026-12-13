@@ -7,7 +7,6 @@ from datetime import datetime, timezone
 from typing import Any, Literal, Optional, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -58,6 +57,37 @@ def ensure_readings_exist(city: str, db: Session):
             log.error(f"Synchronous live fetch failed for {city}: {e}")
 
 
+_REAL_WAQI_SOURCES = {"waqi", "waqi+open_meteo_aq"}
+
+
+def _latest_readings_by_station(db: Session, station_ids: list[int]) -> dict[int, Reading]:
+    """
+    Return the best latest reading per station.
+    Prefers a non-expired real WAQI reading (<= 360 min) over an open_meteo_aq fallback row
+    so a fallback timestamp a few minutes newer cannot shadow a real hourly CPCB/WAQI reading.
+    """
+    if not station_ids:
+        return {}
+    rows = (
+        db.query(Reading)
+        .filter(Reading.station_id.in_(station_ids))
+        .order_by(Reading.measured_at.desc(), Reading.id.desc())
+        .all()
+    )
+    now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
+    newest_any: dict[int, Reading] = {}
+    newest_fresh_waqi: dict[int, Reading] = {}
+    for row in rows:
+        sid = row.station_id
+        if sid not in newest_any:
+            newest_any[sid] = row
+        if sid not in newest_fresh_waqi and row.source in _REAL_WAQI_SOURCES and row.measured_at:
+            m_naive = row.measured_at.replace(tzinfo=None) if row.measured_at.tzinfo else row.measured_at
+            if (now_naive - m_naive).total_seconds() <= 360 * 60:
+                newest_fresh_waqi[sid] = row
+    return {sid: newest_fresh_waqi.get(sid, newest_any[sid]) for sid in newest_any}
+
+
 @router.get("/aqi/live")
 def get_live_aqi(
     response: Response,
@@ -71,25 +101,8 @@ def get_live_aqi(
     if cached and cached[0] > time.monotonic():
         return cached[1]
     ensure_readings_exist(city, db)
-    # Subquery for latest reading per station
-    latest_readings = (
-        db.query(Reading.station_id, func.max(Reading.measured_at).label("latest_time"))
-        .group_by(Reading.station_id)
-        .subquery()
-    )
-
-    latest_data = (
-        db.query(Reading)
-        .join(
-            latest_readings,
-            (Reading.station_id == latest_readings.c.station_id)
-            & (Reading.measured_at == latest_readings.c.latest_time),
-        )
-        .all()
-    )
-
-    reading_map = {r.station_id: r for r in latest_data}
     stations = db.query(Station).filter(Station.city == city, Station.active).all()
+    reading_map = _latest_readings_by_station(db, [st.id for st in stations])
 
     from app.scripts.refresh_data import LAST_REFRESH_STATUS
 
@@ -177,23 +190,7 @@ def get_landing_summary(
 
         stations = db.query(Station).filter(Station.city == city, Station.active).all()
         station_ids = [station.id for station in stations]
-        latest_readings = []
-        if station_ids:
-            latest_times = (
-                db.query(Reading.station_id, func.max(Reading.measured_at).label("latest_time"))
-                .filter(Reading.station_id.in_(station_ids))
-                .group_by(Reading.station_id)
-                .subquery()
-            )
-            latest_readings = (
-                db.query(Reading)
-                .join(
-                    latest_times,
-                    (Reading.station_id == latest_times.c.station_id)
-                    & (Reading.measured_at == latest_times.c.latest_time),
-                )
-                .all()
-            )
+        latest_readings = list(_latest_readings_by_station(db, station_ids).values())
 
         now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
         measured = []
@@ -347,28 +344,14 @@ def get_aqi_heatmap(
     if cached and cached[0] > time.monotonic():
         return cached[1]
     ensure_readings_exist(city, db)
-    latest_readings = (
-        db.query(Reading.station_id, func.max(Reading.measured_at).label("latest_time"))
-        .group_by(Reading.station_id)
-        .subquery()
-    )
-
-    latest_data = (
-        db.query(Reading)
-        .join(
-            latest_readings,
-            (Reading.station_id == latest_readings.c.station_id)
-            & (Reading.measured_at == latest_readings.c.latest_time),
-        )
-        .all()
-    )
+    station_map = {
+        st.id: st for st in db.query(Station).filter(Station.city == city, Station.active).all()
+    }
+    latest_data = list(_latest_readings_by_station(db, list(station_map.keys())).values())
 
     from app.scripts.refresh_data import LAST_REFRESH_STATUS
 
     refresh_status = LAST_REFRESH_STATUS.get(city, {}).get("status", "unknown")
-    station_map = {
-        st.id: st for st in db.query(Station).filter(Station.city == city, Station.active).all()
-    }
     now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
     valid_readings = [
         r

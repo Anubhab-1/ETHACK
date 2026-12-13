@@ -44,6 +44,19 @@ CITY_CENTERS: dict[str, tuple[float, float]] = {
 }
 
 
+def _parse_open_meteo_current(cur: dict) -> dict[str, float | None]:
+    """Parse Open-Meteo `current` air quality payload into pollutant concentrations."""
+    co_ug = cur.get("carbon_monoxide")
+    return {
+        "pm25": float(cur["pm2_5"]) if cur.get("pm2_5") is not None else None,
+        "pm10": float(cur["pm10"]) if cur.get("pm10") is not None else None,
+        "no2": float(cur["nitrogen_dioxide"]) if cur.get("nitrogen_dioxide") is not None else None,
+        "o3": float(cur["ozone"]) if cur.get("ozone") is not None else None,
+        "so2": float(cur["sulphur_dioxide"]) if cur.get("sulphur_dioxide") is not None else None,
+        "co": round(float(co_ug) / 1000.0, 3) if co_ug is not None else None,
+    }
+
+
 def fetch_city_open_meteo_pollutants(city: str) -> dict[str, float | None] | None:
     """
     Fetch city-level real-time pollutant concentrations from Open-Meteo Air Quality API
@@ -65,18 +78,41 @@ def fetch_city_open_meteo_pollutants(city: str) -> dict[str, float | None] | Non
         )
         resp.raise_for_status()
         cur = resp.json().get("current") or {}
-        co_ug = cur.get("carbon_monoxide")
-        return {
-            "pm25": float(cur["pm2_5"]) if cur.get("pm2_5") is not None else None,
-            "pm10": float(cur["pm10"]) if cur.get("pm10") is not None else None,
-            "no2": float(cur["nitrogen_dioxide"]) if cur.get("nitrogen_dioxide") is not None else None,
-            "o3": float(cur["ozone"]) if cur.get("ozone") is not None else None,
-            "so2": float(cur["sulphur_dioxide"]) if cur.get("sulphur_dioxide") is not None else None,
-            "co": round(float(co_ug) / 1000.0, 3) if co_ug is not None else None,
-        }
+        return _parse_open_meteo_current(cur)
     except Exception as e:
         logger.debug(f"Open-Meteo AQ pollutant fetch skipped for {city}: {e}")
         return None
+
+
+def fetch_stations_open_meteo_pollutants(stations: list[Station]) -> dict[int, dict[str, float | None]]:
+    """
+    Batch-fetch Open-Meteo Air Quality pollutant concentrations at each station's
+    exact coordinates in a single HTTP request so fallback readings preserve spatial variation.
+    """
+    valid_stations = [s for s in stations if s.lat is not None and s.lon is not None]
+    if not valid_stations:
+        return {}
+    try:
+        resp = requests.get(
+            OPEN_METEO_AQ_URL,
+            params={
+                "latitude": ",".join(f"{s.lat:.4f}" for s in valid_stations),
+                "longitude": ",".join(f"{s.lon:.4f}" for s in valid_stations),
+                "current": "pm2_5,pm10,nitrogen_dioxide,ozone,sulphur_dioxide,carbon_monoxide",
+            },
+            timeout=10,
+        )
+        resp.raise_for_status()
+        payload = resp.json()
+        entries = payload if isinstance(payload, list) else [payload]
+        out: dict[int, dict[str, float | None]] = {}
+        for st, item in zip(valid_stations, entries):
+            if isinstance(item, dict) and item.get("current"):
+                out[st.id] = _parse_open_meteo_current(item["current"])
+        return out
+    except Exception as e:
+        logger.debug(f"Open-Meteo batch AQ fetch failed: {e}")
+        return {}
 
 
 def fetch_waqi_bounds(city: str) -> list[dict] | None:
