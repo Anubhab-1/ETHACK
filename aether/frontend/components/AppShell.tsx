@@ -346,6 +346,10 @@ export function AppShell({ children, city: propCity, liveAQI, headerActions }: A
     localStorage.setItem("aether_theme", next);
     document.documentElement.setAttribute("data-theme", next);
     document.documentElement.classList.toggle("dark", next === "dark");
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute("content", next === "dark" ? "#030712" : "#f1f5f9");
+    }
   };
 
   useEffect(() => {

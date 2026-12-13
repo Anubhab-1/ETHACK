@@ -54,10 +54,10 @@ import {
 const AetherMap = dynamic(() => import("@/components/AetherMap").then((m) => m.AetherMap), {
   ssr: false,
   loading: () => (
-    <div className="flex items-center justify-center h-full bg-gray-950">
+    <div className="flex items-center justify-center h-full bg-[var(--surface)]">
       <div className="text-center">
         <div className="w-12 h-12 border-2 border-orange-500 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-        <p className="text-gray-400 text-sm">Loading AETHER Map...</p>
+        <p className="text-[var(--text-muted)] text-sm">Loading AETHER Map...</p>
       </div>
     </div>
   ),
@@ -1170,10 +1170,10 @@ export default function DashboardPage() {
             {/* Sensor Diagnostics Modal */}
             {diagnosticsOpen && (
               <div className="fixed inset-0 z-[1200] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-                <div className="relative bg-gray-950 border border-white/10 rounded-2xl shadow-2xl p-4 w-full max-w-2xl max-h-[85vh] overflow-y-auto animate-slide-up">
+                <div className="relative bg-[var(--surface-2)] border border-[var(--border-subtle)] rounded-2xl shadow-2xl p-4 w-full max-w-2xl max-h-[85vh] overflow-y-auto animate-slide-up">
                   <button
                     onClick={() => setDiagnosticsOpen(false)}
-                    className="absolute top-4 right-4 text-gray-500 hover:text-gray-300 text-sm z-50 cursor-pointer p-1"
+                    className="absolute top-4 right-4 text-[var(--text-muted)] hover:text-[var(--text-primary)] text-sm z-50 cursor-pointer p-1"
                   >
                     ✕ Close
                   </button>
@@ -1198,10 +1198,10 @@ export default function DashboardPage() {
             {/* Satellite Calibration Modal */}
             {calibrationOpen && (
               <div className="fixed inset-0 z-[1200] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-                <div className="relative bg-gray-950 border border-white/10 rounded-2xl shadow-2xl p-4 w-full max-w-2xl max-h-[85vh] overflow-y-auto animate-slide-up">
+                <div className="relative bg-[var(--surface-2)] border border-[var(--border-subtle)] rounded-2xl shadow-2xl p-4 w-full max-w-2xl max-h-[85vh] overflow-y-auto animate-slide-up">
                   <button
                     onClick={() => setCalibrationOpen(false)}
-                    className="absolute top-4 right-4 text-gray-500 hover:text-gray-300 text-sm z-50 cursor-pointer p-1"
+                    className="absolute top-4 right-4 text-[var(--text-muted)] hover:text-[var(--text-primary)] text-sm z-50 cursor-pointer p-1"
                   >
                     ✕ Close
                   </button>

@@ -83,15 +83,15 @@ const CITY_AUTHORITIES: Record<string, string> = {
 };
 
 function ConstitutionalIcon({ status }: { status: string }) {
-  if (status === "PASS") return <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0" />;
-  if (status === "WARN") return <AlertTriangle className="w-5 h-5 text-yellow-400 flex-shrink-0" />;
-  return <XCircle className="w-5 h-5 text-red-400 flex-shrink-0" />;
+  if (status === "PASS") return <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />;
+  if (status === "WARN") return <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-yellow-400 flex-shrink-0" />;
+  return <XCircle className="w-5 h-5 text-red-600 dark:text-red-400 flex-shrink-0" />;
 }
 
 const CONSTITUTIONAL_COLORS: Record<string, string> = {
-  PASS: "text-emerald-400 border-emerald-500/30 bg-emerald-500/10",
-  WARN: "text-yellow-400 border-yellow-500/30 bg-yellow-500/10",
-  FAIL: "text-red-400 border-red-500/30 bg-red-500/10",
+  PASS: "text-emerald-800 dark:text-emerald-400 border-emerald-500/30 bg-emerald-500/10",
+  WARN: "text-amber-800 dark:text-yellow-400 border-amber-500/30 bg-amber-500/10",
+  FAIL: "text-red-800 dark:text-red-400 border-red-500/30 bg-red-500/10",
 };
 
 export function AgentCommitteeModal({
@@ -325,45 +325,45 @@ export function AgentCommitteeModal({
 
   return (
     <div className="fixed inset-0 z-[1200] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-      <div className="relative w-full max-w-4xl max-h-[92vh] flex flex-col bg-[#0d1117] border border-slate-700/60 rounded-2xl shadow-2xl overflow-hidden">
+      <div className="relative w-full max-w-4xl max-h-[92vh] flex flex-col bg-[var(--surface-2)] border border-[var(--border-subtle)] rounded-2xl shadow-2xl overflow-hidden">
 
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-700/50 bg-gradient-to-r from-indigo-950/60 to-slate-900/80">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border-subtle)] bg-gradient-to-r from-indigo-500/10 to-transparent">
           <div>
-            <h2 className="text-white font-bold text-lg tracking-tight">
+            <h2 className="text-[var(--text-primary)] font-bold text-lg tracking-tight">
               🏛️ Constitutional Intelligence Chamber
             </h2>
-            <p className="text-slate-400 text-xs mt-0.5">
+            <p className="text-[var(--text-muted)] text-xs mt-0.5">
               5-Agent Deliberation · Tool Use · Causal Impact · Legal Authority
-              <span className="ml-2 text-indigo-400 font-semibold">v2.0 National</span>
+              <span className="ml-2 text-indigo-600 dark:text-indigo-400 font-semibold">v2.0 National</span>
             </p>
           </div>
-          <button onClick={onClose} className="text-slate-400 hover:text-white text-xl transition-colors">✕</button>
+          <button onClick={onClose} className="text-[var(--text-muted)] hover:text-[var(--text-primary)] text-xl transition-colors">✕</button>
         </div>
 
         {/* Ward info banner */}
-        <div className="px-6 py-3 bg-slate-900/50 border-b border-slate-800 flex items-center gap-4 text-sm">
-          <span className="text-slate-300">🗺️ <strong className="text-white">{wardName}</strong></span>
-          <span className="text-slate-500">·</span>
-          <span className="text-slate-400">{city}</span>
+        <div className="px-6 py-3 bg-[var(--surface-elevated)] border-b border-[var(--border-subtle)] flex items-center gap-4 text-sm">
+          <span className="text-[var(--text-secondary)]">🗺️ <strong className="text-[var(--text-primary)]">{wardName}</strong></span>
+          <span className="text-[var(--text-muted)]">·</span>
+          <span className="text-[var(--text-muted)]">{city}</span>
           {response && (
             <>
-              <span className="text-slate-500">·</span>
-              <span className="text-orange-400 font-bold">AQI {Math.round(response.current_aqi)}</span>
-              <span className="text-slate-500">·</span>
-              <span className="text-slate-400 text-xs">{(response.agent_turns?.length ?? response.dialogue?.length ?? 0)} agents · {response.agent_turns?.reduce((sum, t) => sum + (t.tool_calls?.length ?? 0), 0) ?? 0} tool calls</span>
+              <span className="text-[var(--text-muted)]">·</span>
+              <span className="text-orange-600 dark:text-orange-400 font-bold">AQI {Math.round(response.current_aqi)}</span>
+              <span className="text-[var(--text-muted)]">·</span>
+              <span className="text-[var(--text-muted)] text-xs">{(response.agent_turns?.length ?? response.dialogue?.length ?? 0)} agents · {response.agent_turns?.reduce((sum, t) => sum + (t.tool_calls?.length ?? 0), 0) ?? 0} tool calls</span>
             </>
           )}
         </div>
 
         {simError && (
-          <div role="alert" className="mx-6 mt-3 p-3 rounded-lg border border-rose-500/40 bg-rose-500/10 text-xs text-rose-300">
+          <div role="alert" className="mx-6 mt-3 p-3 rounded-lg border border-rose-500/40 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300">
             {simError}
           </div>
         )}
 
         {/* Tab bar */}
-        <div className="flex border-b border-slate-800 bg-slate-900/30 text-xs">
+        <div className="flex border-b border-[var(--border-subtle)] bg-[var(--surface-elevated)]/60 text-xs">
           {[
             { id: "deliberation", label: "🤖 Deliberation" },
             ...(response ? [
@@ -379,8 +379,8 @@ export function AgentCommitteeModal({
               onClick={() => setActiveTab(tab.id as typeof activeTab)}
               className={`px-4 py-2.5 font-medium transition-colors ${
                 activeTab === tab.id
-                  ? "text-indigo-400 border-b-2 border-indigo-500 bg-indigo-950/20"
-                  : "text-slate-500 hover:text-slate-300"
+                  ? "text-indigo-600 dark:text-indigo-400 border-b-2 border-indigo-500 bg-indigo-500/10"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               }`}
             >
               {tab.label}
@@ -397,8 +397,8 @@ export function AgentCommitteeModal({
             <div className="flex flex-col items-center justify-center h-full p-8 gap-6">
               <div className="text-center">
                 <div className="text-5xl mb-4">🏛️</div>
-                <h3 className="text-xl font-bold text-white mb-2">5-Agent Constitutional Deliberation</h3>
-                <p className="text-slate-400 text-sm max-w-md">
+                <h3 className="text-xl font-bold text-[var(--text-primary)] mb-2">5-Agent Constitutional Deliberation</h3>
+                <p className="text-[var(--text-muted)] text-sm max-w-md">
                   Five specialist AI agents (Meteorological, Traffic, Industrial, Health, Enforcement)
                   each invoke real data tools, reason about evidence, and propose interventions.
                   A constitutional framework ensures every decree is health-first, evidence-backed, and legally defensible.
@@ -414,21 +414,21 @@ export function AgentCommitteeModal({
                   { avatar: "👩‍⚕️", name: "Health" },
                   { avatar: "⚖️", name: "Enforcement" },
                 ].map((a) => (
-                  <div key={a.name} className="text-center p-2 bg-slate-800/50 rounded-lg border border-slate-700/50">
+                  <div key={a.name} className="text-center p-2 bg-[var(--surface-elevated)] rounded-lg border border-[var(--border-subtle)]">
                     <div className="text-2xl">{a.avatar}</div>
-                    <div className="text-xs text-slate-400 mt-1">{a.name}</div>
+                    <div className="text-xs text-[var(--text-muted)] mt-1">{a.name}</div>
                   </div>
                 ))}
               </div>
 
               <div className="w-full max-w-md space-y-3">
-                <label className="block text-sm text-slate-400">Custom directive (optional)</label>
+                <label className="block text-sm text-[var(--text-muted)]">Custom directive (optional)</label>
                 <input
                   type="text"
                   placeholder="e.g. Protect schools near industrial zone"
                   value={customObjective}
                   onChange={(e) => setCustomObjective(e.target.value)}
-                  className="w-full bg-slate-800/60 border border-slate-600/60 rounded-lg px-4 py-2.5 text-white text-sm placeholder-slate-500 focus:outline-none focus:border-indigo-500"
+                  className="w-full bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded-lg px-4 py-2.5 text-[var(--text-primary)] text-sm placeholder:text-[var(--text-muted)] focus:outline-none focus:border-indigo-500"
                 />
                 <button
                   onClick={handleStartSimulation}
@@ -471,18 +471,18 @@ export function AgentCommitteeModal({
                 const toolCalls = isV2Turn ? (turn as AgentTurn).tool_calls : [];
 
                 return (
-                  <div key={i} className="bg-slate-800/40 border border-slate-700/40 rounded-xl p-4 space-y-2">
+                  <div key={i} className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded-xl p-4 space-y-2">
                     {/* Agent header */}
                     <div className="flex items-center gap-2">
                       <span className="text-xl">{avatar}</span>
                       <div>
-                        <div className="text-white text-sm font-semibold">{agentName}</div>
+                        <div className="text-[var(--text-primary)] text-sm font-semibold">{agentName}</div>
                         {isV2Turn && (
-                          <div className="text-slate-500 text-xs">{(turn as AgentTurn).role}</div>
+                          <div className="text-[var(--text-muted)] text-xs">{(turn as AgentTurn).role}</div>
                         )}
                       </div>
                       {isV2Turn && toolCalls.length > 0 && (
-                        <span className="ml-auto text-xs text-indigo-400 bg-indigo-950/50 border border-indigo-800/50 px-2 py-0.5 rounded-full">
+                        <span className="ml-auto text-xs text-indigo-700 dark:text-indigo-400 bg-indigo-500/10 border border-indigo-500/30 px-2 py-0.5 rounded-full">
                           {toolCalls.length} tool{toolCalls.length > 1 ? "s" : ""} called
                         </span>
                       )}
@@ -490,7 +490,7 @@ export function AgentCommitteeModal({
 
                     {/* Thought (collapsible) */}
                     {isV2Turn && (
-                      <div className="text-slate-500 text-xs italic border-l-2 border-slate-700 pl-2">
+                      <div className="text-[var(--text-muted)] text-xs italic border-l-2 border-[var(--border-subtle)] pl-2">
                         💭 {(turn as AgentTurn).thought}
                       </div>
                     )}
@@ -502,21 +502,21 @@ export function AgentCommitteeModal({
                           const toolKey = `${i}-${j}`;
                           const isExpanded = expandedTool === toolKey;
                           return (
-                            <div key={j} className="bg-slate-900/60 border border-slate-700/40 rounded-lg overflow-hidden">
+                            <div key={j} className="bg-[var(--surface-2)] border border-[var(--border-subtle)] rounded-lg overflow-hidden">
                               <button
                                 onClick={() => setExpandedTool(isExpanded ? null : toolKey)}
                                 className="w-full flex items-center gap-2 px-3 py-2 text-xs text-left"
                               >
-                                <span className="text-cyan-400">⚙️</span>
-                                <span className="text-cyan-300 font-mono">{tc.tool_name}(</span>
-                                <span className="text-slate-400 font-mono truncate">
+                                <span className="text-sky-600 dark:text-cyan-400">⚙️</span>
+                                <span className="text-sky-700 dark:text-cyan-300 font-mono">{tc.tool_name}(</span>
+                                <span className="text-[var(--text-muted)] font-mono truncate">
                                   {Object.entries(tc.parameters).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(", ")}
                                 </span>
-                                <span className="text-cyan-300 font-mono">)</span>
-                                <span className="ml-auto text-slate-500">{isExpanded ? "▲" : "▼"}</span>
+                                <span className="text-sky-700 dark:text-cyan-300 font-mono">)</span>
+                                <span className="ml-auto text-[var(--text-muted)]">{isExpanded ? "▲" : "▼"}</span>
                               </button>
                               {isExpanded && tc.result && (
-                                <div className="px-3 pb-2 text-xs text-emerald-400 font-mono bg-emerald-950/20 border-t border-slate-700/40 max-h-40 overflow-y-auto whitespace-pre-wrap">
+                                <div className="px-3 pb-2 text-xs text-emerald-700 dark:text-emerald-400 font-mono bg-emerald-500/10 border-t border-[var(--border-subtle)] max-h-40 overflow-y-auto whitespace-pre-wrap">
                                   {JSON.stringify(tc.result, null, 2).slice(0, 1000)}
                                   {JSON.stringify(tc.result).length > 1000 ? "\n... (truncated)" : ""}
                                 </div>
@@ -529,13 +529,13 @@ export function AgentCommitteeModal({
 
                     {/* Observation */}
                     {isV2Turn && (
-                      <div className="text-slate-400 text-xs bg-slate-900/40 rounded px-2 py-1">
-                        📡 <span className="text-slate-300">{(turn as AgentTurn).observation}</span>
+                      <div className="text-[var(--text-muted)] text-xs bg-[var(--surface-2)] rounded px-2 py-1 border border-[var(--border-subtle)]">
+                        📡 <span className="text-[var(--text-secondary)]">{(turn as AgentTurn).observation}</span>
                       </div>
                     )}
 
                     {/* Recommendation */}
-                    <p className="text-slate-200 text-sm leading-relaxed">{message}</p>
+                    <p className="text-[var(--text-primary)] text-sm leading-relaxed">{message}</p>
                   </div>
                 );
               })}
@@ -570,8 +570,8 @@ export function AgentCommitteeModal({
           {!loading && response && activeTab === "constitutional" && (
             <div className="p-6 space-y-4">
               <div className="text-center mb-4">
-                <h3 className="text-white font-bold text-base">Constitutional Compliance Report</h3>
-                <p className="text-slate-400 text-xs mt-1">
+                <h3 className="text-[var(--text-primary)] font-bold text-base">Constitutional Compliance Report</h3>
+                <p className="text-[var(--text-muted)] text-xs mt-1">
                   Every decree is validated against 5 constitutional principles before being issued.
                 </p>
               </div>
@@ -586,14 +586,14 @@ export function AgentCommitteeModal({
                     <div className="text-xs opacity-80">{check.note}</div>
                   </div>
                   <span className={`ml-auto text-xs font-bold px-2 py-0.5 rounded ${
-                    check.status === "PASS" ? "bg-emerald-500/20 text-emerald-300" :
-                    check.status === "WARN" ? "bg-yellow-500/20 text-yellow-300" :
-                    "bg-red-500/20 text-red-300"
+                    check.status === "PASS" ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300" :
+                    check.status === "WARN" ? "bg-amber-500/20 text-amber-800 dark:text-yellow-300" :
+                    "bg-red-500/20 text-red-700 dark:text-red-300"
                   }`}>{check.status}</span>
                 </div>
               ))}
               {(!response.constitutional_checks || response.constitutional_checks.length === 0) && (
-                <div className="text-center text-slate-500 py-8">
+                <div className="text-center text-[var(--text-muted)] py-8">
                   Constitutional checks not available (legacy API response)
                 </div>
               )}
@@ -605,49 +605,49 @@ export function AgentCommitteeModal({
             <div className="p-6 space-y-6">
               {response.causal_evidence ? (
                 <>
-                  <div className="bg-slate-800/40 border border-slate-700/40 rounded-xl p-5">
-                    <h3 className="text-white font-bold mb-1">📊 Causal Impact Analysis</h3>
-                    <p className="text-slate-400 text-xs mb-4">
+                  <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded-xl p-5">
+                    <h3 className="text-[var(--text-primary)] font-bold mb-1">📊 Causal Impact Analysis</h3>
+                    <p className="text-[var(--text-muted)] text-xs mb-4">
                       Using Synthetic Control Method (Abadie &amp; Gardeazabal, 2003) with Bootstrap CI and Permutation Test
                     </p>
 
                     <div className="grid grid-cols-2 gap-4">
-                      <div className="bg-slate-900/60 rounded-lg p-4 text-center">
-                        <div className={`text-3xl font-bold ${response.causal_evidence.ate_ugm3 < 0 ? "text-emerald-400" : "text-red-400"}`}>
+                      <div className="bg-[var(--surface-2)] border border-[var(--border-subtle)] rounded-lg p-4 text-center">
+                        <div className={`text-3xl font-bold ${response.causal_evidence.ate_ugm3 < 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`}>
                           {response.causal_evidence.ate_ugm3 < 0 ? "↓" : "↑"}
                           {Math.abs(response.causal_evidence.ate_ugm3).toFixed(1)}
                         </div>
-                        <div className="text-slate-400 text-xs mt-1">Avg Treatment Effect (μg/m³)</div>
-                        <div className="text-slate-500 text-xs mt-1">
+                        <div className="text-[var(--text-muted)] text-xs mt-1">Avg Treatment Effect (μg/m³)</div>
+                        <div className="text-[var(--text-muted)] text-xs mt-1">
                           95% CI: [{Math.abs(response.causal_evidence.ci_upper).toFixed(1)}, {Math.abs(response.causal_evidence.ci_lower).toFixed(1)}]
                         </div>
                       </div>
-                      <div className="bg-slate-900/60 rounded-lg p-4 text-center">
-                        <div className={`text-3xl font-bold ${response.causal_evidence.p_value < 0.05 ? "text-emerald-400" : "text-yellow-400"}`}>
+                      <div className="bg-[var(--surface-2)] border border-[var(--border-subtle)] rounded-lg p-4 text-center">
+                        <div className={`text-3xl font-bold ${response.causal_evidence.p_value < 0.05 ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-yellow-400"}`}>
                           p = {response.causal_evidence.p_value.toFixed(3)}
                         </div>
-                        <div className="text-slate-400 text-xs mt-1">Statistical Significance</div>
-                        <div className={`text-xs mt-1 font-semibold ${response.causal_evidence.is_significant ? "text-emerald-400" : "text-yellow-400"}`}>
+                        <div className="text-[var(--text-muted)] text-xs mt-1">Statistical Significance</div>
+                        <div className={`text-xs mt-1 font-semibold ${response.causal_evidence.is_significant ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-yellow-400"}`}>
                           {response.causal_evidence.is_significant ? "✅ Statistically Significant (p < 0.05)" : "⚠️ Not significant at α = 0.05"}
                         </div>
                       </div>
                     </div>
 
-                    <div className="mt-4 p-4 bg-emerald-950/20 border border-emerald-800/30 rounded-lg">
-                      <div className="text-emerald-300 font-semibold text-sm mb-1">💰 Health Economic Value</div>
-                      <div className="text-emerald-400 text-2xl font-bold">
+                    <div className="mt-4 p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-lg">
+                      <div className="text-emerald-800 dark:text-emerald-300 font-semibold text-sm mb-1">💰 Health Economic Value</div>
+                      <div className="text-emerald-700 dark:text-emerald-400 text-2xl font-bold">
                         Rs {response.causal_evidence.health_savings_lakhs.toFixed(1)} lakh
                       </div>
-                      <div className="text-slate-400 text-xs mt-1">estimated savings per intervention episode (WHO dose-response)</div>
+                      <div className="text-[var(--text-muted)] text-xs mt-1">estimated savings per intervention episode (WHO dose-response)</div>
                     </div>
 
-                    <div className="mt-4 p-3 bg-slate-900/40 rounded-lg text-xs text-slate-400">
-                      <strong className="text-slate-200">Intervention type:</strong> {response.causal_evidence.intervention_type.replace(/_/g, " ")}<br />
-                      <strong className="text-slate-200">Methodology:</strong> Synthetic Control · Bootstrap CI (200 resamples) · Permutation Test (200 permutations)
+                    <div className="mt-4 p-3 bg-[var(--surface-2)] border border-[var(--border-subtle)] rounded-lg text-xs text-[var(--text-muted)]">
+                      <strong className="text-[var(--text-primary)]">Intervention type:</strong> {response.causal_evidence.intervention_type.replace(/_/g, " ")}<br />
+                      <strong className="text-[var(--text-primary)]">Methodology:</strong> Synthetic Control · Bootstrap CI (200 resamples) · Permutation Test (200 permutations)
                     </div>
                   </div>
 
-                  <div className="bg-amber-950/20 border border-amber-800/30 rounded-xl p-4 text-xs text-amber-300">
+                  <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 text-xs text-amber-800 dark:text-amber-300">
                     <strong>Methodology Note:</strong> This is not correlation — it is causal inference.
                     We use unaffected "donor" wards as a synthetic counterfactual, then measure the
                     actual minus counterfactual AQI in the post-intervention period.
@@ -655,7 +655,7 @@ export function AgentCommitteeModal({
                   </div>
                 </>
               ) : (
-                <div className="text-center text-slate-500 py-12">
+                <div className="text-center text-[var(--text-muted)] py-12">
                   <div className="text-4xl mb-3">📊</div>
                   <p>Causal analysis not available for this response.</p>
                   <p className="text-xs mt-2">Run the simulation with a ward to see causal impact analysis.</p>
@@ -667,22 +667,22 @@ export function AgentCommitteeModal({
           {/* Decree Tab */}
           {!loading && response && activeTab === "decree" && (
             <div className="p-4 space-y-4">
-              <div className="bg-gradient-to-br from-indigo-950/40 to-slate-900/60 border border-indigo-700/30 rounded-xl p-5">
-                <pre className="text-slate-200 text-xs leading-relaxed whitespace-pre-wrap font-mono">
+              <div className="bg-indigo-500/10 border border-indigo-500/30 rounded-xl p-5">
+                <pre className="text-[var(--text-primary)] text-xs leading-relaxed whitespace-pre-wrap font-mono">
                   {response.decree}
                 </pre>
               </div>
 
               {/* Digital Sign-off Panel */}
               {approvedAction ? (
-                <div className="bg-emerald-950/20 border border-emerald-800/40 rounded-xl p-4 text-xs space-y-2">
-                  <div className="text-emerald-400 font-bold flex items-center gap-1.5">
+                <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-4 text-xs space-y-2">
+                  <div className="text-emerald-700 dark:text-emerald-400 font-bold flex items-center gap-1.5">
                     ✓ Decree Approved & Live Enforcement Action Dispatched
                   </div>
-                  <p className="text-slate-300">
+                  <p className="text-[var(--text-secondary)]">
                     The consensus decree has been digitally signed by <strong>{signature}</strong> and registered as a priority dispatch order.
                   </p>
-                  <div className="text-slate-400 font-mono text-[10px] space-y-0.5">
+                  <div className="text-[var(--text-muted)] font-mono text-[10px] space-y-0.5">
                     <div>Task ID: #{approvedAction.id}</div>
                     <div>Target Type: {approvedAction.target_type}</div>
                     <div>City: {approvedAction.city}</div>
@@ -690,17 +690,17 @@ export function AgentCommitteeModal({
                   </div>
                 </div>
               ) : (
-                <div className="glass-card p-4 space-y-3 bg-slate-900/40 border border-white/5 rounded-xl">
-                  <div className="text-xs text-orange-400 font-bold uppercase tracking-wider">
+                <div className="glass-card p-4 space-y-3 bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded-xl">
+                  <div className="text-xs text-orange-600 dark:text-orange-400 font-bold uppercase tracking-wider">
                     Digital Sign-off & Task Deployment
                   </div>
                   <div className="flex flex-col sm:flex-row gap-3">
                     <div className="flex-1">
-                      <label className="text-[10px] text-slate-500 block mb-1">Target Type</label>
+                      <label className="text-[10px] text-[var(--text-muted)] block mb-1">Target Type</label>
                       <select
                         value={signOffTargetType}
                         onChange={(e) => setSignOffTargetType(e.target.value)}
-                        className="w-full text-xs bg-slate-950 border border-slate-800 text-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-orange-500"
+                        className="w-full text-xs bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[var(--text-primary)] rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-orange-500"
                       >
                         <option value="Industrial Restriction">Industrial Restriction</option>
                         <option value="Construction Halt">Construction Halt</option>
@@ -709,13 +709,13 @@ export function AgentCommitteeModal({
                       </select>
                     </div>
                     <div className="flex-1">
-                      <label className="text-[10px] text-slate-500 block mb-1">Digital Signature</label>
+                      <label className="text-[10px] text-[var(--text-muted)] block mb-1">Digital Signature</label>
                       <input
                         type="text"
                         value={signature}
                         onChange={(e) => setSignature(e.target.value)}
                         placeholder="Commissioner's Name / ID"
-                        className="w-full text-xs bg-slate-950 border border-slate-800 text-slate-200 rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-orange-500"
+                        className="w-full text-xs bg-[var(--surface-2)] border border-[var(--border-subtle)] text-[var(--text-primary)] rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-orange-500"
                       />
                     </div>
                   </div>
@@ -756,19 +756,19 @@ export function AgentCommitteeModal({
           {activeTab === "history" && (
             <div className="p-6 space-y-4">
               <div className="text-center mb-4">
-                <h3 className="text-white font-bold text-base">Municipal Deliberation Audit Trail</h3>
-                <p className="text-slate-400 text-xs mt-1">
+                <h3 className="text-[var(--text-primary)] font-bold text-base">Municipal Deliberation Audit Trail</h3>
+                <p className="text-[var(--text-muted)] text-xs mt-1">
                   Historical log of past 5-agent constitutional decisions for {wardName}.
                 </p>
               </div>
 
               {historyLoading ? (
-                <div className="text-center text-slate-400 py-12">
+                <div className="text-center text-[var(--text-muted)] py-12">
                   <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
                   <p className="text-sm">Loading audit trail...</p>
                 </div>
               ) : historyLogs.length === 0 ? (
-                <div className="text-center text-slate-500 py-12">
+                <div className="text-center text-[var(--text-muted)] py-12">
                   <p>No historical deliberations recorded for this ward.</p>
                 </div>
               ) : (
@@ -776,20 +776,20 @@ export function AgentCommitteeModal({
                   {historyLogs.map((log, idx) => (
                     <div
                       key={idx}
-                      className="bg-slate-900/60 border border-slate-800 rounded-xl p-5 space-y-3 hover:border-slate-700 transition-colors"
+                      className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded-xl p-5 space-y-3 hover:border-indigo-500/40 transition-colors"
                     >
-                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 pb-2.5 border-b border-slate-800">
+                      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 pb-2.5 border-b border-[var(--border-subtle)]">
                         <div>
-                          <span className="text-[10px] text-indigo-400 font-bold uppercase tracking-wider bg-indigo-950/60 border border-indigo-900/50 px-2 py-0.5 rounded">
+                          <span className="text-[10px] text-indigo-700 dark:text-indigo-400 font-bold uppercase tracking-wider bg-indigo-500/10 border border-indigo-500/30 px-2 py-0.5 rounded">
                             Decree #{log.id || `Past-${idx + 1}`}
                           </span>
-                          <span className="text-slate-500 text-xs ml-2">
+                          <span className="text-[var(--text-muted)] text-xs ml-2">
                             {new Date(log.timestamp).toLocaleString("en-IN")}
                           </span>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="text-slate-400 text-xs">Confidence:</span>
-                          <span className="text-emerald-400 font-bold font-mono text-sm">
+                          <span className="text-[var(--text-muted)] text-xs">Confidence:</span>
+                          <span className="text-emerald-700 dark:text-emerald-400 font-bold font-mono text-sm">
                             {log.confidence > 1 ? log.confidence : Math.round(log.confidence * 100)}%
                           </span>
                         </div>
@@ -797,40 +797,40 @@ export function AgentCommitteeModal({
 
                       <div className="space-y-2 text-sm">
                         <div>
-                          <strong className="text-slate-400 text-xs block uppercase">Consensus Action</strong>
-                          <span className="text-slate-200 font-medium">{log.consensus_action}</span>
+                          <strong className="text-[var(--text-muted)] text-xs block uppercase">Consensus Action</strong>
+                          <span className="text-[var(--text-primary)] font-medium">{log.consensus_action}</span>
                         </div>
 
                         <div className="grid grid-cols-2 gap-4 pt-1">
                           <div>
-                            <strong className="text-slate-400 text-xs block uppercase">Proj. AQI Reduction</strong>
-                            <span className="text-emerald-400 font-bold font-mono">
+                            <strong className="text-[var(--text-muted)] text-xs block uppercase">Proj. AQI Reduction</strong>
+                            <span className="text-emerald-700 dark:text-emerald-400 font-bold font-mono">
                               ↓{log.expected_aqi_reduction} μg/m³
                             </span>
                           </div>
                           <div>
-                            <strong className="text-slate-400 text-xs block uppercase">Execution Timeline</strong>
-                            <span className="text-slate-300 font-medium">{log.timeline || "N/A"}</span>
+                            <strong className="text-[var(--text-muted)] text-xs block uppercase">Execution Timeline</strong>
+                            <span className="text-[var(--text-secondary)] font-medium">{log.timeline || "N/A"}</span>
                           </div>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
                           <div>
-                            <strong className="text-slate-400 text-xs block uppercase">Health Benefit</strong>
-                            <span className="text-slate-300 leading-normal">{log.health_impact}</span>
+                            <strong className="text-[var(--text-muted)] text-xs block uppercase">Health Benefit</strong>
+                            <span className="text-[var(--text-secondary)] leading-normal">{log.health_impact}</span>
                           </div>
                           <div>
-                            <strong className="text-slate-400 text-xs block uppercase">Economic Cost</strong>
-                            <span className="text-slate-300 leading-normal">{log.economic_cost}</span>
+                            <strong className="text-[var(--text-muted)] text-xs block uppercase">Economic Cost</strong>
+                            <span className="text-[var(--text-secondary)] leading-normal">{log.economic_cost}</span>
                           </div>
                         </div>
 
                         {log.evidence_citations && log.evidence_citations.length > 0 && (
                           <div className="pt-1.5">
-                            <strong className="text-slate-400 text-xs block uppercase mb-1">Evidence Cites</strong>
+                            <strong className="text-[var(--text-muted)] text-xs block uppercase mb-1">Evidence Cites</strong>
                             <div className="flex flex-wrap gap-1.5">
                               {log.evidence_citations.map((cite: string, cIdx: number) => (
-                                <span key={cIdx} className="text-[10px] text-cyan-300 bg-cyan-950/30 border border-cyan-900/50 px-2 py-0.5 rounded">
+                                <span key={cIdx} className="text-[10px] text-sky-700 dark:text-cyan-300 bg-sky-500/10 border border-sky-500/30 px-2 py-0.5 rounded">
                                   📂 {cite}
                                 </span>
                               ))}
@@ -849,15 +849,15 @@ export function AgentCommitteeModal({
 
         {/* Footer actions */}
         {allDone && (
-          <div className="px-6 py-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-900/50">
-            <div className="text-xs text-slate-500">
+          <div className="px-6 py-3 border-t border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 bg-[var(--surface-elevated)]">
+            <div className="text-xs text-[var(--text-muted)]">
               {response?.agent_turns?.reduce((sum, t) => sum + (t.tool_calls?.length ?? 0), 0) ?? 0} tool invocations ·
               {" "}{response?.constitutional_checks?.filter(c => c.status === "PASS").length ?? 0}/5 principles PASS
-              {deployError && <span className="ml-2 text-red-400">· {deployError}</span>}
+              {deployError && <span className="ml-2 text-red-600 dark:text-red-400">· {deployError}</span>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {deployedActionId ? (
-                <span className="px-3 py-1.5 bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs rounded-lg font-medium">
+                <span className="px-3 py-1.5 bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs rounded-lg font-medium">
                   ✅ Deployed to Queue (#{deployedActionId})
                 </span>
               ) : (

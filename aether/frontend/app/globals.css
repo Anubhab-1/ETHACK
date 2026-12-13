@@ -508,6 +508,10 @@ select.input-field {
   box-shadow: 4px 0 24px rgba(0, 0, 0, 0.35);
 }
 
+html[data-theme="light"] .app-sidebar {
+  box-shadow: 4px 0 20px rgba(15, 23, 42, 0.06);
+}
+
 /* ── Leaflet Map ───────────────────────────────────────────────── */
 .leaflet-container {
   background: #050914 !important;
@@ -597,6 +601,17 @@ html[data-theme="light"] .leaflet-tooltip-right::before {
 
 .leaflet-control-zoom a:hover {
   background: #161f30 !important;
+}
+
+html[data-theme="light"] .leaflet-control-zoom a {
+  background: rgba(255, 255, 255, 0.94) !important;
+  color: #334155 !important;
+  border-color: rgba(15, 23, 42, 0.14) !important;
+}
+
+html[data-theme="light"] .leaflet-control-zoom a:hover {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
 }
 
 /* ── Scrollbar ─────────────────────────────────────────────────── */
@@ -952,16 +967,22 @@ html[data-theme="light"] .leaflet-tooltip-right::before {
 
 /* ── GovTech Light Operational Theme (Semantic Token Swap) ────── */
 html[data-theme="light"] {
-  --surface: #f8fafc;
+  --surface: #f1f5f9;
   --surface-2: #ffffff;
-  --surface-card: rgba(255, 255, 255, 0.96);
-  --surface-elevated: #f1f5f9;
+  --surface-card: rgba(255, 255, 255, 0.94);
+  --surface-elevated: #e8eef5;
   --text-primary: #0f172a;
   --text-secondary: #334155;
-  --text-muted: #3f4e63;
+  --text-muted: #475569;
   --border-subtle: rgba(15, 23, 42, 0.11);
   --border-hover: rgba(15, 23, 42, 0.24);
   --aether-surface-3: #e2e8f0;
+  --aether-accent: #ea580c;
+  --aether-accent-hover: #c2410c;
+  --accent-solid: #ea580c;
+  --on-accent: #ffffff;
+  --aether-accent-2: #0284c7;
+  --aether-accent-glow: rgba(234, 88, 12, 0.12);
   --aqi-good: #16a34a;
   --aqi-satisfactory: #65a30d;
   --aqi-moderate: #ca8a04;
@@ -978,6 +999,12 @@ html[data-theme="light"] {
   --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
   --shadow-md: 0 4px 16px rgba(15, 23, 42, 0.08);
   --shadow-lg: 0 8px 32px rgba(15, 23, 42, 0.12);
+}
+
+html[data-theme="light"] .surface-card {
+  box-shadow:
+    var(--shadow-sm),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85);
 }
 
 html[data-theme="light"] .dark-mode-map {

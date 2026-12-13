@@ -102,18 +102,18 @@ export default function CausalImpactPanel({ wardId }: { wardId: string | number 
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center h-64 bg-slate-900/40 backdrop-blur-md rounded-xl border border-slate-800">
-        <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-indigo-400"></div>
-        <p className="text-slate-400 text-xs mt-3">Synthesizing counterfactual donor wards...</p>
+      <div className="flex flex-col items-center justify-center h-64 bg-[var(--surface-elevated)] backdrop-blur-md rounded-xl border border-[var(--border-subtle)]">
+        <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-indigo-500"></div>
+        <p className="text-[var(--text-muted)] text-xs mt-3">Synthesizing counterfactual donor wards...</p>
       </div>
     );
   }
 
   if (error || !data) {
     return (
-      <div className="flex flex-col items-center justify-center h-64 bg-slate-900/40 backdrop-blur-md rounded-xl border border-slate-800 p-4 text-center">
-        <p className="text-red-400 font-semibold text-sm">⚠️ Error loading causal impact</p>
-        <p className="text-slate-400 text-xs mt-1">{error || 'Invalid server response'}</p>
+      <div className="flex flex-col items-center justify-center h-64 bg-[var(--surface-elevated)] backdrop-blur-md rounded-xl border border-[var(--border-subtle)] p-4 text-center">
+        <p className="text-red-600 dark:text-red-400 font-semibold text-sm">⚠️ Error loading causal impact</p>
+        <p className="text-[var(--text-muted)] text-xs mt-1">{error || 'Invalid server response'}</p>
       </div>
     );
   }
@@ -124,18 +124,18 @@ export default function CausalImpactPanel({ wardId }: { wardId: string | number 
   const interventionDateStr = timeSeries[time_series.intervention_index]?.date || 'Intervention';
 
   return (
-    <div className="bg-slate-950/80 border border-slate-800/80 backdrop-blur-lg rounded-xl p-5 shadow-2xl">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/50 pb-3 mb-4">
+    <div className="bg-[var(--surface-card)] border border-[var(--border-subtle)] backdrop-blur-lg rounded-xl p-5 shadow-xl">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3 mb-4">
         <div>
-          <h3 className="text-white font-bold text-base flex items-center gap-1.5">
-            📊 Causal Impact Proof <span className="text-slate-500 font-normal text-xs">| Synthetic Control Method</span>
+          <h3 className="text-[var(--text-primary)] font-bold text-base flex items-center gap-1.5">
+            📊 Causal Impact Proof <span className="text-[var(--text-muted)] font-normal text-xs">| Synthetic Control Method</span>
           </h3>
-          <p className="text-slate-400 text-xs mt-0.5">
-            Ward: <span className="text-indigo-300 font-semibold">{data.ward_name}</span> · Intervention: <span className="text-emerald-400">{data.intervention_type.replace(/_/g, ' ')}</span>
+          <p className="text-[var(--text-muted)] text-xs mt-0.5">
+            Ward: <span className="text-indigo-600 dark:text-indigo-300 font-semibold">{data.ward_name}</span> · Intervention: <span className="text-emerald-700 dark:text-emerald-400">{data.intervention_type.replace(/_/g, ' ')}</span>
           </p>
         </div>
         <div className={`px-2.5 py-1 rounded-full text-xs font-semibold backdrop-blur ${
-          isSig ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-yellow-500/10 text-yellow-400 border border-yellow-500/20'
+          isSig ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25' : 'bg-amber-500/10 text-amber-800 dark:text-yellow-400 border border-amber-500/25'
         }`}>
           {isSig ? '✅ Highly Significant' : '⚠️ Limited Sample size'}
         </div>
@@ -143,42 +143,42 @@ export default function CausalImpactPanel({ wardId }: { wardId: string | number 
 
       {/* Grid statistics */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
-        <div className="bg-slate-900/50 border border-slate-800/50 rounded-lg p-3 text-center">
-          <div className="text-slate-400 text-[10px] uppercase tracking-wider font-semibold">Average Treatment Effect</div>
-          <div className={`text-2xl font-black mt-1 ${ate < 0 ? 'text-emerald-400' : 'text-red-400'}`}>
+        <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded-lg p-3 text-center">
+          <div className="text-[var(--text-muted)] text-[10px] uppercase tracking-wider font-semibold">Average Treatment Effect</div>
+          <div className={`text-2xl font-black mt-1 ${ate < 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
             {ate < 0 ? '' : '+'}{ate.toFixed(1)} <span className="text-xs font-medium">μg/m³</span>
           </div>
-          <div className="text-[10px] text-slate-500 mt-0.5">
+          <div className="text-[10px] text-[var(--text-muted)] mt-0.5">
             CI: {Math.abs(causal_estimate.confidence_interval_95[1]).toFixed(1)} to {Math.abs(causal_estimate.confidence_interval_95[0]).toFixed(1)}
           </div>
         </div>
 
-        <div className="bg-slate-900/50 border border-slate-800/50 rounded-lg p-3 text-center">
-          <div className="text-slate-400 text-[10px] uppercase tracking-wider font-semibold">Significance (p-value)</div>
-          <div className={`text-2xl font-black mt-1 ${isSig ? 'text-emerald-400' : 'text-yellow-400'}`}>
+        <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded-lg p-3 text-center">
+          <div className="text-[var(--text-muted)] text-[10px] uppercase tracking-wider font-semibold">Significance (p-value)</div>
+          <div className={`text-2xl font-black mt-1 ${isSig ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-600 dark:text-yellow-400'}`}>
             p = {causal_estimate.p_value.toFixed(3)}
           </div>
-          <div className="text-[10px] text-slate-500 mt-0.5">
+          <div className="text-[10px] text-[var(--text-muted)] mt-0.5">
             Alpha threshold α = 0.05
           </div>
         </div>
 
-        <div className="bg-slate-900/50 border border-slate-800/50 rounded-lg p-3 text-center">
-          <div className="text-slate-400 text-[10px] uppercase tracking-wider font-semibold">Admissions Prevented</div>
-          <div className="text-2xl font-black text-indigo-400 mt-1">
+        <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded-lg p-3 text-center">
+          <div className="text-[var(--text-muted)] text-[10px] uppercase tracking-wider font-semibold">Admissions Prevented</div>
+          <div className="text-2xl font-black text-indigo-600 dark:text-indigo-400 mt-1">
             {health_impact.hospital_admissions_prevented.toFixed(0)} <span className="text-xs font-medium">Cases</span>
           </div>
-          <div className="text-[10px] text-slate-500 mt-0.5">
+          <div className="text-[10px] text-[var(--text-muted)] mt-0.5">
             WHO Burden of Disease model
           </div>
         </div>
 
-        <div className="bg-slate-900/50 border border-slate-800/50 rounded-lg p-3 text-center">
-          <div className="text-slate-400 text-[10px] uppercase tracking-wider font-semibold">Economic Benefit (ROI)</div>
-          <div className="text-2xl font-black text-emerald-400 mt-1">
+        <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded-lg p-3 text-center">
+          <div className="text-[var(--text-muted)] text-[10px] uppercase tracking-wider font-semibold">Economic Benefit (ROI)</div>
+          <div className="text-2xl font-black text-emerald-700 dark:text-emerald-400 mt-1">
             Rs {health_impact.economic_value_saved_lakhs_inr.toFixed(1)} <span className="text-xs font-medium">Lakh</span>
           </div>
-          <div className="text-[10px] text-slate-500 mt-0.5">
+          <div className="text-[10px] text-[var(--text-muted)] mt-0.5">
             Healthcare cost savings
           </div>
         </div>
@@ -198,12 +198,12 @@ export default function CausalImpactPanel({ wardId }: { wardId: string | number 
                 <stop offset="95%" stopColor="#6366f1" stopOpacity={0}/>
               </linearGradient>
             </defs>
-            <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
+            <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" />
             <XAxis dataKey="date" stroke="#64748b" tick={{ fontSize: 10 }} />
             <YAxis stroke="#64748b" tick={{ fontSize: 10 }} domain={['auto', 'auto']} />
             <Tooltip
-              contentStyle={{ background: '#090d16', border: '1px solid #1e293b', borderRadius: '8px' }}
-              labelStyle={{ color: '#fff', fontWeight: 'bold', fontSize: '12px' }}
+              contentStyle={{ background: 'var(--surface-2)', border: '1px solid var(--border-subtle)', borderRadius: '8px', color: 'var(--text-primary)' }}
+              labelStyle={{ color: 'var(--text-primary)', fontWeight: 'bold', fontSize: '12px' }}
               itemStyle={{ fontSize: '11px' }}
             />
             <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
@@ -214,9 +214,9 @@ export default function CausalImpactPanel({ wardId }: { wardId: string | number 
         </ResponsiveContainer>
       </div>
 
-      <div className="bg-slate-900/30 border border-slate-800/40 rounded-lg p-3">
-        <p className="text-slate-300 text-xs leading-relaxed">
-          <strong className="text-indigo-400">Interpretation:</strong> {data.interpretation || 'Causal analysis completed.'}
+      <div className="bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded-lg p-3">
+        <p className="text-[var(--text-secondary)] text-xs leading-relaxed">
+          <strong className="text-indigo-600 dark:text-indigo-400">Interpretation:</strong> {data.interpretation || 'Causal analysis completed.'}
         </p>
       </div>
     </div>

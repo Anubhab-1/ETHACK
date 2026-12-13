@@ -781,17 +781,17 @@ export function AetherMap({
               }}
             >
               <Popup className="aether-popup">
-                <div className="text-gray-100 bg-[#091020]/95 backdrop-blur-xl border border-white/15 p-3.5 rounded-2xl shadow-2xl min-w-[225px] space-y-2">
-                  <div className="flex justify-between items-center border-b border-white/10 pb-1.5">
-                    <span className="font-bold text-[10px] uppercase tracking-wider text-red-400">
+                <div className="text-slate-900 dark:text-slate-100 bg-white/95 dark:bg-[#091020]/95 backdrop-blur-xl border border-slate-900/12 dark:border-white/15 p-3.5 rounded-2xl shadow-2xl min-w-[225px] space-y-2">
+                  <div className="flex justify-between items-center border-b border-slate-900/10 dark:border-white/10 pb-1.5">
+                    <span className="font-bold text-[10px] uppercase tracking-wider text-red-600 dark:text-red-400">
                       Citizen Report
                     </span>
                     <span
                       className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase ${report.severity === "high"
-                          ? "bg-red-500/20 text-red-300"
+                          ? "bg-red-500/20 text-red-700 dark:text-red-300"
                           : report.severity === "medium"
-                            ? "bg-orange-500/20 text-orange-300"
-                            : "bg-yellow-500/20 text-yellow-300"
+                            ? "bg-orange-500/20 text-orange-700 dark:text-orange-300"
+                            : "bg-yellow-500/20 text-yellow-800 dark:text-yellow-300"
                         }`}
                     >
                       {report.severity}
@@ -799,19 +799,19 @@ export function AetherMap({
                   </div>
 
                   <div className="space-y-1">
-                    <p className="font-bold text-xs text-gray-100">
+                    <p className="font-bold text-xs text-slate-900 dark:text-gray-100">
                       {report.report_type.replaceAll("_", " ").toUpperCase()}
                     </p>
-                    <p className="text-[11px] text-gray-300 leading-normal">{report.description}</p>
-                    <div className="text-[10px] text-gray-400 space-y-0.5 pt-0.5">
+                    <p className="text-[11px] text-slate-600 dark:text-gray-300 leading-normal">{report.description}</p>
+                    <div className="text-[10px] text-slate-500 dark:text-gray-400 space-y-0.5 pt-0.5">
                       <p>Reporter: {report.reporter_name}</p>
                       <p>Ward: {report.ward_name || `Ward #${report.ward_id}`}</p>
                       <p>
                         Status:{" "}
                         <span
                           className={`font-semibold ${report.status === "verified" || report.status === "resolved"
-                              ? "text-emerald-400"
-                              : "text-yellow-400"
+                              ? "text-emerald-700 dark:text-emerald-400"
+                              : "text-amber-700 dark:text-yellow-400"
                             }`}
                         >
                           {report.status.toUpperCase()}
@@ -820,8 +820,8 @@ export function AetherMap({
                     </div>
                   </div>
 
-                  <div className="flex justify-between items-center border-t border-white/10 pt-2 mt-1">
-                    <span className="text-[10px] text-gray-300 font-mono">{report.upvote_count} upvotes</span>
+                  <div className="flex justify-between items-center border-t border-slate-900/10 dark:border-white/10 pt-2 mt-1">
+                    <span className="text-[10px] text-slate-600 dark:text-gray-300 font-mono">{report.upvote_count} upvotes</span>
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
@@ -865,29 +865,29 @@ export function AetherMap({
               }}
             >
               <Popup className="aether-popup">
-                <div className="text-gray-100 bg-[#091020]/95 backdrop-blur-xl border border-red-500/30 p-3 rounded-2xl shadow-2xl text-xs space-y-1.5 min-w-[215px]">
+                <div className="text-slate-900 dark:text-gray-100 bg-white/95 dark:bg-[#091020]/95 backdrop-blur-xl border border-red-500/30 p-3 rounded-2xl shadow-2xl text-xs space-y-1.5 min-w-[215px]">
                   <div className="flex items-center justify-between border-b border-red-500/30 pb-1">
-                    <span className="font-bold text-red-400 flex items-center gap-1">
+                    <span className="font-bold text-red-600 dark:text-red-400 flex items-center gap-1">
                       {hotspotSource === "nasa_firms_live"
                         ? "NASA FIRMS Live"
                         : hotspotSource === "nasa_eonet_live"
                           ? "NASA EONET Live"
                           : "Thermal Anomaly"}
                     </span>
-                    <span className="px-1.5 py-0.5 rounded text-[10px] bg-red-500/20 text-red-300 font-mono">
+                    <span className="px-1.5 py-0.5 rounded text-[10px] bg-red-500/15 text-red-700 dark:text-red-300 font-mono">
                       {hotspot.confidence}% Conf
                     </span>
                   </div>
-                  <p className="font-semibold text-white">{hotspot.location}</p>
-                  <div className="grid grid-cols-2 gap-1 text-[11px] text-gray-300 pt-1">
+                  <p className="font-semibold text-slate-950 dark:text-white">{hotspot.location}</p>
+                  <div className="grid grid-cols-2 gap-1 text-[11px] text-slate-600 dark:text-gray-300 pt-1">
                     <div>
-                      Brightness: <span className="text-amber-300 font-mono">{hotspot.brightnessK} K</span>
+                      Brightness: <span className="text-amber-700 dark:text-amber-300 font-mono">{hotspot.brightnessK} K</span>
                     </div>
                     <div>
-                      Power (FRP): <span className="text-red-300 font-mono">{hotspot.frpMw} MW</span>
+                      Power (FRP): <span className="text-red-700 dark:text-red-300 font-mono">{hotspot.frpMw} MW</span>
                     </div>
                   </div>
-                  <p className="text-[10px] text-gray-400 italic pt-1 border-t border-white/10">
+                  <p className="text-[10px] text-slate-500 dark:text-gray-400 italic pt-1 border-t border-slate-900/10 dark:border-white/10">
                     {hotspot.type || "VIIRS/MODIS 375m high-temperature emission detection"}
                   </p>
                 </div>

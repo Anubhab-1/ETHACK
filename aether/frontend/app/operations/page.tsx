@@ -40,7 +40,7 @@ const DispatchRouteMap = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="h-[300px] rounded-xl border border-white/10 bg-white/[0.02] flex items-center justify-center text-xs text-slate-500">
+      <div className="h-[300px] rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-card)] flex items-center justify-center text-xs text-[var(--text-muted)]">
         Loading Dispatch Route Map...
       </div>
     ),
@@ -558,7 +558,7 @@ export default function OperationsPage() {
               {isCommissioner && (
                         <button
                           onClick={() => setBroadcastAction(act)}
-                          className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 text-xs cursor-pointer"
+                          className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900/5 dark:bg-white/5 hover:bg-slate-900/10 dark:hover:bg-white/10 border border-[var(--border-subtle)] text-[var(--text-secondary)] text-xs cursor-pointer"
                           title="Broadcast advisory to citizens"
                         >
                           <Send className="w-3.5 h-3.5" />
@@ -569,7 +569,7 @@ export default function OperationsPage() {
                         href={`${API_BASE}/api/enforcement/${act.id}/notice/export`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 text-xs cursor-pointer"
+                        className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900/5 dark:bg-white/5 hover:bg-slate-900/10 dark:hover:bg-white/10 border border-[var(--border-subtle)] text-[var(--text-secondary)] text-xs cursor-pointer"
                         title="Open printable Section 31A Show-Cause Notice"
                       >
                         <FileText className="w-3.5 h-3.5" />
@@ -856,48 +856,48 @@ export default function OperationsPage() {
         />
       )}
       {evidenceAction && (
-        <div className="fixed inset-0 z-[10002] flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+        <div className="fixed inset-0 z-[10002] flex items-center justify-center bg-slate-950/60 dark:bg-black/70 backdrop-blur-sm p-4">
           <form
             onSubmit={handleSubmitEvidence}
-            className="w-full max-w-md rounded-2xl bg-gray-950 border border-white/15 p-5 space-y-4 shadow-2xl"
+            className="w-full max-w-md rounded-2xl bg-[var(--surface-2)] border border-[var(--border-subtle)] p-5 space-y-4 shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
               <div>
-                <h3 className="text-sm font-bold text-white">Field Inspector Evidence Capture</h3>
-                <p className="text-[11px] text-slate-400">
+                <h3 className="text-sm font-bold text-[var(--text-primary)]">Field Inspector Evidence Capture</h3>
+                <p className="text-[11px] text-[var(--text-muted)]">
                   {evidenceAction.ward_name} · Action #{evidenceAction.id}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setEvidenceAction(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-slate-900/5 dark:hover:bg-white/10 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <div className="flex items-center justify-between gap-2">
-              <label className="text-xs text-slate-300 font-medium">Observed Severity</label>
+              <label className="text-xs text-[var(--text-secondary)] font-medium">Observed Severity</label>
               <select
                 value={evSeverity}
                 onChange={(e) => setEvSeverity(e.target.value)}
-                className="px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/15 text-xs text-white"
+                className="px-2.5 py-1.5 rounded-lg bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-xs text-[var(--text-primary)]"
               >
-                <option value="low" className="bg-gray-950">Low</option>
-                <option value="medium" className="bg-gray-950">Medium</option>
-                <option value="high" className="bg-gray-950">High</option>
-                <option value="critical" className="bg-gray-950">Critical</option>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+                <option value="critical">Critical</option>
               </select>
             </div>
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="text-xs text-slate-300 font-medium">Inspection Notes</label>
+                <label className="text-xs text-[var(--text-secondary)] font-medium">Inspection Notes</label>
                 <button
                   type="button"
                   onClick={handleCaptureGps}
-                  className="flex items-center gap-1 text-[11px] text-orange-400 hover:text-orange-300 cursor-pointer"
+                  className="flex items-center gap-1 text-[11px] text-orange-600 dark:text-orange-400 hover:text-orange-500 dark:hover:text-orange-300 cursor-pointer"
                 >
                   <MapPin className="w-3 h-3" />
                   <span>GPS Check-in</span>
@@ -908,12 +908,12 @@ export default function OperationsPage() {
                 value={evNotes}
                 onChange={(e) => setEvNotes(e.target.value)}
                 placeholder="Record site observations, stack smoke, dust control status..."
-                className="w-full rounded-lg bg-white/5 border border-white/15 px-3 py-2 text-xs text-white placeholder:text-slate-500"
+                className="w-full rounded-lg bg-[var(--surface-elevated)] border border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
               />
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs text-slate-300 font-medium block">Site Photo Evidence</label>
+              <label className="text-xs text-[var(--text-secondary)] font-medium block">Site Photo Evidence</label>
               <input
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
@@ -921,24 +921,24 @@ export default function OperationsPage() {
                   const file = e.target.files?.[0];
                   if (file) handleEvidencePhoto(file);
                 }}
-                className="block w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-white/15 file:bg-white/5 file:text-xs file:text-slate-200 hover:file:bg-white/10"
+                className="block w-full text-xs text-[var(--text-muted)] file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-[var(--border-subtle)] file:bg-[var(--surface-elevated)] file:text-xs file:text-[var(--text-primary)] hover:file:bg-slate-900/10 dark:hover:file:bg-white/10"
               />
-              {evUploading && <p className="text-[11px] text-amber-400">Uploading photo...</p>}
-              {evPhotoUrl && <p className="text-[11px] text-emerald-400">Photo attached: {evPhotoUrl}</p>}
+              {evUploading && <p className="text-[11px] text-amber-600 dark:text-amber-400">Uploading photo...</p>}
+              {evPhotoUrl && <p className="text-[11px] text-emerald-600 dark:text-emerald-400">Photo attached: {evPhotoUrl}</p>}
             </div>
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-white/10">
+            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
               <button
                 type="button"
                 onClick={() => setEvidenceAction(null)}
-                className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs text-slate-300 cursor-pointer"
+                className="px-3 py-1.5 rounded-lg bg-slate-900/5 dark:bg-white/5 hover:bg-slate-900/10 dark:hover:bg-white/10 text-xs text-[var(--text-secondary)] cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={evSubmitting || evUploading}
-                className="px-4 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                className="px-4 py-1.5 rounded-lg bg-sky-600 dark:bg-sky-500 hover:bg-sky-500 dark:hover:bg-sky-400 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
                 {evSubmitting ? "Submitting..." : "Submit Field Evidence"}
               </button>

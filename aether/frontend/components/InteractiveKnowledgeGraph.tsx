@@ -507,7 +507,7 @@ export function InteractiveKnowledgeGraph({ wardId, city = "Kolkata" }: Interact
 
   if (loading) {
     return (
-      <div className="flex flex-col items-center justify-center h-[350px] gap-2 text-slate-400 text-xs">
+      <div className="flex flex-col items-center justify-center h-[350px] gap-2 text-[var(--text-muted)] text-xs">
         <div className="w-6 h-6 border-2 border-orange-500 border-t-transparent rounded-full animate-spin" />
         <p>Parsing structural relationships...</p>
       </div>
@@ -516,7 +516,7 @@ export function InteractiveKnowledgeGraph({ wardId, city = "Kolkata" }: Interact
 
   if (error) {
     return (
-      <div className="flex items-center justify-center h-[350px] text-red-400 text-xs font-semibold">
+      <div className="flex items-center justify-center h-[350px] text-red-600 dark:text-red-400 text-xs font-semibold">
         ⚠️ {error}
       </div>
     );
@@ -526,7 +526,7 @@ export function InteractiveKnowledgeGraph({ wardId, city = "Kolkata" }: Interact
   const inspectedCity = inspectedNode?.props?.city || city;
 
   return (
-    <div className="flex flex-col md:flex-row h-[440px] bg-slate-950 border border-slate-900 rounded-xl overflow-hidden relative" ref={containerRef}>
+    <div className="flex flex-col md:flex-row h-[440px] bg-[#090d16] border border-[var(--border-subtle)] rounded-xl overflow-hidden relative" ref={containerRef}>
       
       {/* ── Top Floating Search & Filter Toolbar ── */}
       <div className="absolute top-2.5 left-2.5 right-2.5 md:right-[252px] z-20 flex flex-wrap items-center gap-1.5 pointer-events-none">
@@ -537,7 +537,7 @@ export function InteractiveKnowledgeGraph({ wardId, city = "Kolkata" }: Interact
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter nodes..."
-            className="bg-transparent w-28 sm:w-36 focus:outline-none text-[11px] placeholder:text-slate-500"
+            className="bg-transparent w-28 sm:w-36 focus:outline-none text-[11px] placeholder:text-slate-500 text-slate-100"
           />
         </div>
         <div className="pointer-events-auto flex flex-wrap gap-1">
@@ -585,15 +585,15 @@ export function InteractiveKnowledgeGraph({ wardId, city = "Kolkata" }: Interact
       />
 
       {/* ── Right HUD Sidebar Overlay ── */}
-      <div className="w-full md:w-60 bg-slate-900/60 border-t md:border-t-0 md:border-l border-slate-800 p-4 flex flex-col gap-3.5 z-10 select-none overflow-y-auto">
-        <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-          <span className="text-[10px] font-black uppercase tracking-wider text-orange-400">Knowledge HUD</span>
-          <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-500/10 border border-orange-500/20 text-orange-400 font-bold">NetworkX</span>
+      <div className="w-full md:w-60 bg-[var(--surface-2)] border-t md:border-t-0 md:border-l border-[var(--border-subtle)] p-4 flex flex-col gap-3.5 z-10 select-none overflow-y-auto text-[var(--text-primary)]">
+        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-2">
+          <span className="text-[10px] font-black uppercase tracking-wider text-orange-600 dark:text-orange-400">Knowledge HUD</span>
+          <span className="text-[9px] px-1.5 py-0.5 rounded bg-orange-500/10 border border-orange-500/20 text-orange-600 dark:text-orange-400 font-bold">NetworkX</span>
         </div>
 
         {/* Hover / Selected detail box */}
         {!inspectedNode ? (
-          <div className="flex-1 flex flex-col items-center justify-center text-center p-4 text-[10px] text-slate-500 border border-dashed border-slate-800 rounded-xl">
+          <div className="flex-1 flex flex-col items-center justify-center text-center p-4 text-[10px] text-[var(--text-muted)] border border-dashed border-[var(--border-subtle)] rounded-xl">
             <span className="text-xl mb-1.5">🖱️</span>
             Hover, tap, or drag any node to inspect properties or fly to the live map.
           </div>
@@ -602,43 +602,43 @@ export function InteractiveKnowledgeGraph({ wardId, city = "Kolkata" }: Interact
             <div className="flex items-center gap-2">
               <span className="text-xl">{inspectedNode.emoji}</span>
               <div>
-                <h4 className="font-bold text-slate-200 leading-tight">{inspectedNode.name}</h4>
-                <span className="text-[9px] text-slate-500 font-semibold uppercase">{inspectedNode.type}</span>
+                <h4 className="font-bold text-[var(--text-primary)] leading-tight">{inspectedNode.name}</h4>
+                <span className="text-[9px] text-[var(--text-muted)] font-semibold uppercase">{inspectedNode.type}</span>
               </div>
             </div>
 
-            <div className="bg-slate-950/40 p-2.5 rounded-lg border border-slate-800 text-[10px] space-y-1.5 font-mono">
+            <div className="bg-[var(--surface-elevated)] p-2.5 rounded-lg border border-[var(--border-subtle)] text-[10px] space-y-1.5 font-mono text-[var(--text-secondary)]">
               {inspectedNode.type === "Ward" && (
                 <>
-                  <p><span className="text-slate-500">CITY:</span> {inspectedNode.props.city}</p>
-                  <p><span className="text-slate-500">NO:</span> {inspectedNode.props.ward_no}</p>
-                  <p><span className="text-slate-500">AQI:</span> {inspectedNode.props.aqi_current}</p>
-                  <p><span className="text-slate-500">RISK:</span> {inspectedNode.props.risk_score}</p>
+                  <p><span className="text-[var(--text-muted)]">CITY:</span> {inspectedNode.props.city}</p>
+                  <p><span className="text-[var(--text-muted)]">NO:</span> {inspectedNode.props.ward_no}</p>
+                  <p><span className="text-[var(--text-muted)]">AQI:</span> {inspectedNode.props.aqi_current}</p>
+                  <p><span className="text-[var(--text-muted)]">RISK:</span> {inspectedNode.props.risk_score}</p>
                 </>
               )}
               {inspectedNode.type === "Industry" && (
                 <>
-                  <p><span className="text-slate-500">TYPE:</span> {inspectedNode.props.type}</p>
-                  <p><span className="text-slate-500">RISK INDEX:</span> {inspectedNode.props.risk_score}</p>
-                  <p><span className="text-slate-500">PERMIT:</span> <span className={inspectedNode.props.permit_valid ? "text-emerald-400" : "text-red-400"}>{inspectedNode.props.permit_valid ? "VALID" : "EXPIRED"}</span></p>
-                  <p><span className="text-slate-500">VIOLATIONS:</span> {inspectedNode.props.violation_count}</p>
+                  <p><span className="text-[var(--text-muted)]">TYPE:</span> {inspectedNode.props.type}</p>
+                  <p><span className="text-[var(--text-muted)]">RISK INDEX:</span> {inspectedNode.props.risk_score}</p>
+                  <p><span className="text-[var(--text-muted)]">PERMIT:</span> <span className={inspectedNode.props.permit_valid ? "text-emerald-700 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}>{inspectedNode.props.permit_valid ? "VALID" : "EXPIRED"}</span></p>
+                  <p><span className="text-[var(--text-muted)]">VIOLATIONS:</span> {inspectedNode.props.violation_count}</p>
                 </>
               )}
               {inspectedNode.type === "Stack" && (
                 <>
-                  <p><span className="text-slate-500">HEIGHT:</span> {inspectedNode.props.height}m</p>
-                  <p><span className="text-slate-500">DIAMETER:</span> {inspectedNode.props.diameter}m</p>
-                  <p><span className="text-slate-500">PM2.5:</span> {inspectedNode.props.pm25_mg_nm3} mg/Nm³</p>
-                  <p><span className="text-slate-500">CEMS STATUS:</span> <span className={inspectedNode.props.cems_active ? "text-emerald-400" : "text-red-400"}>{inspectedNode.props.cems_active ? "ONLINE" : "OFFLINE"}</span></p>
+                  <p><span className="text-[var(--text-muted)]">HEIGHT:</span> {inspectedNode.props.height}m</p>
+                  <p><span className="text-[var(--text-muted)]">DIAMETER:</span> {inspectedNode.props.diameter}m</p>
+                  <p><span className="text-[var(--text-muted)]">PM2.5:</span> {inspectedNode.props.pm25_mg_nm3} mg/Nm³</p>
+                  <p><span className="text-[var(--text-muted)]">CEMS STATUS:</span> <span className={inspectedNode.props.cems_active ? "text-emerald-700 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}>{inspectedNode.props.cems_active ? "ONLINE" : "OFFLINE"}</span></p>
                 </>
               )}
               {inspectedNode.type === "Violation" && (
                 <>
-                  <p><span className="text-slate-500">POLLUTANT:</span> {inspectedNode.props.pollutant || "N/A"}</p>
-                  <p><span className="text-slate-500">MEASURED:</span> {inspectedNode.props.measured_value || 0} ug/m³</p>
-                  <p><span className="text-slate-500">LIMIT:</span> {inspectedNode.props.regulatory_limit || 0} ug/m³</p>
+                  <p><span className="text-[var(--text-muted)]">POLLUTANT:</span> {inspectedNode.props.pollutant || "N/A"}</p>
+                  <p><span className="text-[var(--text-muted)]">MEASURED:</span> {inspectedNode.props.measured_value || 0} ug/m³</p>
+                  <p><span className="text-[var(--text-muted)]">LIMIT:</span> {inspectedNode.props.regulatory_limit || 0} ug/m³</p>
                   {inspectedNode.props.measured_value !== undefined && inspectedNode.props.regulatory_limit !== undefined && (
-                    <p className="text-orange-400 mt-1 whitespace-pre-wrap leading-normal font-sans">
+                    <p className="text-orange-600 dark:text-orange-400 mt-1 whitespace-pre-wrap leading-normal font-sans">
                       Warning threshold violated by {(inspectedNode.props.measured_value - inspectedNode.props.regulatory_limit).toFixed(1)} units.
                     </p>
                   )}
@@ -646,23 +646,23 @@ export function InteractiveKnowledgeGraph({ wardId, city = "Kolkata" }: Interact
               )}
               {inspectedNode.type === "EnforcementAction" && (
                 <>
-                  <p><span className="text-slate-500">ACTION:</span> {inspectedNode.props.action_type}</p>
-                  <p><span className="text-slate-500">SEVERITY:</span> {inspectedNode.props.severity}</p>
-                  <p><span className="text-slate-500">AUTHORITY:</span> {inspectedNode.props.enforcing_authority}</p>
+                  <p><span className="text-[var(--text-muted)]">ACTION:</span> {inspectedNode.props.action_type}</p>
+                  <p><span className="text-[var(--text-muted)]">SEVERITY:</span> {inspectedNode.props.severity}</p>
+                  <p><span className="text-[var(--text-muted)]">AUTHORITY:</span> {inspectedNode.props.enforcing_authority}</p>
                 </>
               )}
               {inspectedNode.type === "Outcome" && (
                 <>
-                  <p><span className="text-slate-500">EFFECT:</span> {inspectedNode.props.aqi_drop_effect}</p>
-                  <p><span className="text-slate-500">P-VALUE:</span> {inspectedNode.props.causal_p_value}</p>
-                  <p><span className="text-slate-500">SAVINGS:</span> ₹ {inspectedNode.props.health_savings_lakhs} Lakhs</p>
+                  <p><span className="text-[var(--text-muted)]">EFFECT:</span> {inspectedNode.props.aqi_drop_effect}</p>
+                  <p><span className="text-[var(--text-muted)]">P-VALUE:</span> {inspectedNode.props.causal_p_value}</p>
+                  <p><span className="text-[var(--text-muted)]">SAVINGS:</span> ₹ {inspectedNode.props.health_savings_lakhs} Lakhs</p>
                 </>
               )}
             </div>
 
             <Link
               href={`/dashboard?city=${encodeURIComponent(inspectedCity)}&ward_id=${wardId}`}
-              className="w-full py-1.5 px-2.5 rounded-lg bg-orange-500/15 hover:bg-orange-500/25 border border-orange-500/35 text-orange-300 text-[10px] font-bold flex items-center justify-center gap-1.5 transition-colors"
+              className="w-full py-1.5 px-2.5 rounded-lg bg-orange-500/15 hover:bg-orange-500/25 border border-orange-500/35 text-orange-700 dark:text-orange-300 text-[10px] font-bold flex items-center justify-center gap-1.5 transition-colors"
             >
               <MapPin className="w-3 h-3" />
               <span>Inspect on Live Map →</span>
@@ -672,20 +672,20 @@ export function InteractiveKnowledgeGraph({ wardId, city = "Kolkata" }: Interact
 
         {/* Stats footer summary */}
         {graphData?.summary && (
-          <div className="border-t border-slate-800 pt-3 text-[10px] text-slate-500 space-y-1">
+          <div className="border-t border-[var(--border-subtle)] pt-3 text-[10px] text-[var(--text-muted)] space-y-1">
             <div className="flex justify-between">
               <span>Total Wards:</span>
-              <span className="font-bold text-slate-300">
+              <span className="font-bold text-[var(--text-primary)]">
                 {graphData.summary.total_wards ?? (graphData.nodes?.filter((n: any) => n.type === "Ward").length || 1)}
               </span>
             </div>
             <div className="flex justify-between">
               <span>Monitored Industries:</span>
-              <span className="font-bold text-slate-300">{graphData.summary.total_industries}</span>
+              <span className="font-bold text-[var(--text-primary)]">{graphData.summary.total_industries}</span>
             </div>
             <div className="flex justify-between">
               <span>Known Violations:</span>
-              <span className="font-bold text-red-400">{graphData.summary.total_violations}</span>
+              <span className="font-bold text-red-600 dark:text-red-400">{graphData.summary.total_violations}</span>
             </div>
           </div>
         )}

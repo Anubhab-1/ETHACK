@@ -226,8 +226,8 @@ export function BroadcastModal({
   const confirmPercent = alertsSent > 0 ? Math.min(100, Math.round((alertsConfirmed / alertsSent) * 100)) : 0;
 
   return (
-    <div className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-      <div className="relative w-full max-w-md bg-gray-950 border border-white/10 rounded-3xl overflow-hidden shadow-2xl p-5 flex flex-col items-center animate-scale-in">
+    <div className="fixed inset-0 z-[1200] flex items-center justify-center bg-slate-950/60 dark:bg-black/80 backdrop-blur-sm p-4">
+      <div className="relative w-full max-w-md bg-[var(--surface-2)] border border-[var(--border-subtle)] rounded-3xl overflow-hidden shadow-2xl p-5 flex flex-col items-center animate-scale-in">
         
         {/* Modal Close */}
         <button
@@ -235,21 +235,21 @@ export function BroadcastModal({
             if (typeof window !== "undefined") window.speechSynthesis.cancel();
             onClose();
           }}
-          className="absolute top-4 right-4 text-gray-500 hover:text-gray-300 text-xs cursor-pointer z-50"
+          className="absolute top-4 right-4 text-[var(--text-muted)] hover:text-[var(--text-primary)] text-xs cursor-pointer z-50"
         >
           ✕ Close
         </button>
 
-        <h2 className="text-xs font-bold text-gray-400 mb-4 uppercase tracking-wider">
-          Alert Outreach Simulator <span className="text-[9px] text-amber-400/70 border border-amber-500/30 bg-amber-950/30 px-1.5 py-0.5 rounded-full ml-1 normal-case">Demo Mode</span>
+        <h2 className="text-xs font-bold text-[var(--text-muted)] mb-4 uppercase tracking-wider">
+          Alert Outreach Simulator <span className="text-[9px] text-amber-700 dark:text-amber-400/70 border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 rounded-full ml-1 normal-case">Demo Mode</span>
         </h2>
 
         {/* Tab Controls */}
-        <div className="flex bg-gray-900 border border-white/5 p-1 rounded-xl w-full mb-4 text-xs font-semibold">
+        <div className="flex bg-[var(--surface-elevated)] border border-[var(--border-subtle)] p-1 rounded-xl w-full mb-4 text-xs font-semibold">
           <button
             onClick={() => setActiveTab("whatsapp")}
             className={`flex-1 py-1.5 rounded-lg transition-colors cursor-pointer ${
-              activeTab === "whatsapp" ? "bg-orange-500 text-white" : "text-gray-400 hover:text-gray-200"
+              activeTab === "whatsapp" ? "bg-orange-600 dark:bg-orange-500 text-white" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             💬 WhatsApp Chat Loop
@@ -260,7 +260,7 @@ export function BroadcastModal({
               handleHangUp();
             }}
             className={`flex-1 py-1.5 rounded-lg transition-colors cursor-pointer ${
-              activeTab === "ivr" ? "bg-orange-500 text-white" : "text-gray-400 hover:text-gray-200"
+              activeTab === "ivr" ? "bg-orange-600 dark:bg-orange-500 text-white" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             📞 Automated IVR Call
@@ -284,8 +284,8 @@ export function BroadcastModal({
               }}
               className={`px-3 py-1 text-[10px] rounded-lg border font-semibold transition-colors cursor-pointer ${
                 language === l.code
-                  ? "bg-gray-800 border-orange-500/50 text-orange-400"
-                  : "bg-transparent border-gray-800 text-gray-500 hover:text-gray-300"
+                  ? "bg-orange-500/15 border-orange-500/50 text-orange-700 dark:text-orange-400"
+                  : "bg-transparent border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               }`}
             >
               {l.label}
@@ -478,26 +478,26 @@ export function BroadcastModal({
         </div>
 
         {/* Telemetry Alert Metrics Summary Box */}
-        <div className="w-full mt-4 bg-gray-900/60 border border-white/5 rounded-2xl p-3.5 space-y-2.5 text-xs text-gray-300">
-          <div className="flex justify-between items-center text-[10px] text-gray-400 font-bold uppercase tracking-wider">
+        <div className="w-full mt-4 bg-[var(--surface-elevated)] border border-[var(--border-subtle)] rounded-2xl p-3.5 space-y-2.5 text-xs text-[var(--text-secondary)]">
+          <div className="flex justify-between items-center text-[10px] text-[var(--text-muted)] font-bold uppercase tracking-wider">
             <span>📡 Broadcast Telemetry</span>
-            <span className="text-amber-400/80">Simulated · Twilio not configured</span>
+            <span className="text-amber-700 dark:text-amber-400/80">Simulated · Twilio not configured</span>
           </div>
 
           <div className="grid grid-cols-2 gap-3 text-center">
-            <div className="bg-gray-950 p-2 rounded-xl border border-white/5">
-              <span className="text-[9px] text-gray-500 block">Subscribers Notified (sim.)</span>
-              <span className="text-sm font-black text-orange-400 font-mono">{alertsSent}</span>
+            <div className="bg-[var(--surface-2)] p-2 rounded-xl border border-[var(--border-subtle)]">
+              <span className="text-[9px] text-[var(--text-muted)] block">Subscribers Notified (sim.)</span>
+              <span className="text-sm font-black text-orange-600 dark:text-orange-400 font-mono">{alertsSent}</span>
             </div>
-            <div className="bg-gray-950 p-2 rounded-xl border border-white/5">
-              <span className="text-[9px] text-gray-500 block">Citizen Confirmations</span>
-              <span className="text-sm font-black text-emerald-400 font-mono">
-                {alertsConfirmed} <span className="text-[10px] text-gray-500">({confirmPercent}%)</span>
+            <div className="bg-[var(--surface-2)] p-2 rounded-xl border border-[var(--border-subtle)]">
+              <span className="text-[9px] text-[var(--text-muted)] block">Citizen Confirmations</span>
+              <span className="text-sm font-black text-emerald-600 dark:text-emerald-400 font-mono">
+                {alertsConfirmed} <span className="text-[10px] text-[var(--text-muted)]">({confirmPercent}%)</span>
               </span>
             </div>
           </div>
 
-          <div className="w-full h-1.5 bg-gray-950 rounded-full overflow-hidden border border-white/5">
+          <div className="w-full h-1.5 bg-[var(--surface-2)] rounded-full overflow-hidden border border-[var(--border-subtle)]">
             <div
               className="h-full bg-emerald-500 transition-all duration-500"
               style={{ width: `${confirmPercent}%` }}
@@ -505,19 +505,19 @@ export function BroadcastModal({
           </div>
 
           {auditLogs.length > 0 && (
-            <div className="pt-2 border-t border-white/5 space-y-1.5 max-h-28 overflow-y-auto">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
+            <div className="pt-2 border-t border-[var(--border-subtle)] space-y-1.5 max-h-28 overflow-y-auto">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
                 Recent Persisted Dispatch Logs
               </div>
               {auditLogs.slice(0, 4).map((log) => (
-                <div key={log.id} className="flex items-center justify-between text-[10px] bg-gray-950/70 px-2 py-1 rounded border border-white/5">
-                  <span className="truncate text-gray-300 max-w-[180px]">{log.ward_name} · {log.recipient_count} sub(s)</span>
+                <div key={log.id} className="flex items-center justify-between text-[10px] bg-[var(--surface-2)] px-2 py-1 rounded border border-[var(--border-subtle)]">
+                  <span className="truncate text-[var(--text-secondary)] max-w-[180px]">{log.ward_name} · {log.recipient_count} sub(s)</span>
                   <span className={`font-mono uppercase px-1.5 py-0.5 rounded ${
                     log.delivery_status === "sent"
-                      ? "bg-emerald-500/20 text-emerald-300"
+                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
                       : log.delivery_status === "dry_run"
-                      ? "bg-amber-500/20 text-amber-300"
-                      : "bg-rose-500/20 text-rose-300"
+                      ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                      : "bg-rose-500/15 text-rose-700 dark:text-rose-300"
                   }`}>
                     {log.delivery_status}
                   </span>

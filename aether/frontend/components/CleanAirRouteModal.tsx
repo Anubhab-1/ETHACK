@@ -224,27 +224,27 @@ export function CleanAirRouteModal({
 
   return (
     <div
-      className="fixed inset-0 z-[1200] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-[1200] bg-slate-950/60 dark:bg-black/75 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="bg-[#080d16] border border-white/10 rounded-2xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[88vh] animate-in fade-in zoom-in-95 duration-200"
+        className="bg-[var(--surface-2)] border border-[var(--border-subtle)] rounded-2xl w-full max-w-3xl overflow-hidden shadow-2xl flex flex-col max-h-[88vh] animate-in fade-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="p-4 sm:p-5 border-b border-white/10 flex items-start sm:items-center justify-between gap-3 bg-gradient-to-r from-emerald-500/10 via-transparent to-orange-500/10">
+        <div className="p-4 sm:p-5 border-b border-[var(--border-subtle)] flex items-start sm:items-center justify-between gap-3 bg-gradient-to-r from-emerald-500/10 via-transparent to-orange-500/10">
           <div className="flex items-start sm:items-center gap-3 min-w-0">
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
               <Navigation className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">Clean-Air Commute Navigator</h2>
-                <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-400 font-semibold border border-emerald-500/30 whitespace-nowrap">
+                <h2 className="text-base sm:text-lg font-bold text-[var(--text-primary)] tracking-tight">Clean-Air Commute Navigator</h2>
+                <span className="px-2 py-0.5 rounded text-[10px] bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-semibold border border-emerald-500/30 whitespace-nowrap">
                   AI Exposure Routing
                 </span>
               </div>
-              <p className="text-xs text-gray-400 mt-0.5">
+              <p className="text-xs text-[var(--text-muted)] mt-0.5">
                 Minimizes particulate inhalation dose (PM2.5 & NO₂) using real-time micro-climate dispersion
               </p>
             </div>
@@ -252,7 +252,7 @@ export function CleanAirRouteModal({
           <button
             onClick={onClose}
             aria-label="Close modal"
-            className="w-8 h-8 rounded-lg bg-white/5 hover:bg-white/10 text-gray-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            className="w-8 h-8 rounded-lg bg-slate-900/5 dark:bg-white/5 hover:bg-slate-900/10 dark:hover:bg-white/10 text-[var(--text-muted)] hover:text-[var(--text-primary)] flex items-center justify-center transition-colors cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -262,7 +262,7 @@ export function CleanAirRouteModal({
         <div className="p-5 overflow-y-auto space-y-5">
           {/* Preset Selector */}
           <div>
-            <label className="text-xs font-semibold text-gray-400 uppercase tracking-wider block mb-2">
+            <label className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider block mb-2">
               Select City Transit Corridor ({city})
             </label>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
@@ -272,14 +272,14 @@ export function CleanAirRouteModal({
                   onClick={() => setSelectedPreset(preset)}
                   className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                     selectedPreset.id === preset.id
-                      ? "bg-orange-500/10 border-orange-500/40 text-white shadow-lg"
-                      : "bg-white/[0.03] border-white/5 text-gray-400 hover:bg-white/[0.06] hover:text-gray-200"
+                      ? "bg-orange-500/10 border-orange-500/40 text-[var(--text-primary)] shadow-lg"
+                      : "bg-[var(--surface-elevated)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-hover)]"
                   }`}
                 >
-                  <p className="text-xs font-semibold text-white mb-1">{preset.name}</p>
-                  <p className="text-[11px] text-gray-400 flex items-center gap-1.5 truncate">
+                  <p className="text-xs font-semibold text-[var(--text-primary)] mb-1">{preset.name}</p>
+                  <p className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5 truncate">
                     <span>{preset.origin}</span>
-                    <ArrowRight className="w-3 h-3 text-orange-400 shrink-0" />
+                    <ArrowRight className="w-3 h-3 text-orange-500 dark:text-orange-400 shrink-0" />
                     <span>{preset.destination}</span>
                   </p>
                 </button>
@@ -289,7 +289,7 @@ export function CleanAirRouteModal({
 
           {/* Comparison Cards */}
           {routeError && (
-            <div role="status" className="p-2.5 rounded-lg border border-amber-500/35 bg-amber-500/10 text-xs text-amber-300">
+            <div role="status" className="p-2.5 rounded-lg border border-amber-500/35 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300">
               {routeError}
             </div>
           )}
@@ -299,41 +299,41 @@ export function CleanAirRouteModal({
               onClick={() => setActiveMode("clean")}
               className={`p-4 rounded-xl border relative cursor-pointer transition-all ${
                 activeMode === "clean"
-                  ? "bg-emerald-950/20 border-emerald-500/50 shadow-xl shadow-emerald-500/10 ring-1 ring-emerald-500/40"
-                  : "bg-white/[0.02] border-white/5 opacity-70 hover:opacity-100"
+                  ? "bg-emerald-500/10 dark:bg-emerald-950/20 border-emerald-500/50 shadow-xl shadow-emerald-500/10 ring-1 ring-emerald-500/40"
+                  : "bg-[var(--surface-elevated)] border-[var(--border-subtle)] opacity-75 hover:opacity-100"
               }`}
             >
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
-                  <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                  <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
                     Recommended: Green Corridor
                   </span>
                 </div>
-                {activeMode === "clean" && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
+                {activeMode === "clean" && <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
               </div>
 
               <div className="space-y-3">
                 <div>
-                  <div className="text-2xl font-black text-white flex items-baseline gap-2 font-mono">
-                    {activeClean.durationMins} <span className="text-xs font-sans text-gray-400">mins</span>
-                    <span className="text-xs text-amber-400 font-mono font-normal">
+                  <div className="text-2xl font-black text-[var(--text-primary)] flex items-baseline gap-2 font-mono">
+                    {activeClean.durationMins} <span className="text-xs font-sans text-[var(--text-muted)]">mins</span>
+                    <span className="text-xs text-amber-600 dark:text-amber-400 font-mono font-normal">
                       (+{extraMinutes} mins trade-off)
                     </span>
                   </div>
-                  <p className="text-xs text-gray-400 mt-0.5">{activeClean.via}</p>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5">{activeClean.via}</p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/5">
-                  <div className="bg-white/5 p-2 rounded-lg">
-                    <p className="text-[10px] text-gray-400 uppercase">Avg Exposure AQI</p>
-                    <p className="text-sm font-bold text-emerald-300 font-mono">
+                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--border-subtle)]">
+                  <div className="bg-slate-900/5 dark:bg-white/5 p-2 rounded-lg">
+                    <p className="text-[10px] text-[var(--text-muted)] uppercase">Avg Exposure AQI</p>
+                    <p className="text-sm font-bold text-emerald-700 dark:text-emerald-300 font-mono">
                       {activeClean.avgAqi} AQI
                     </p>
                   </div>
-                  <div className="bg-white/5 p-2 rounded-lg">
-                    <p className="text-[10px] text-gray-400 uppercase">Inhaled PM2.5</p>
-                    <p className="text-sm font-bold text-emerald-300 font-mono">
+                  <div className="bg-slate-900/5 dark:bg-white/5 p-2 rounded-lg">
+                    <p className="text-[10px] text-[var(--text-muted)] uppercase">Inhaled PM2.5</p>
+                    <p className="text-sm font-bold text-emerald-700 dark:text-emerald-300 font-mono">
                       {activeClean.inhaledDoseUg} µg
                     </p>
                   </div>
@@ -346,41 +346,41 @@ export function CleanAirRouteModal({
               onClick={() => setActiveMode("fastest")}
               className={`p-4 rounded-xl border relative cursor-pointer transition-all ${
                 activeMode === "fastest"
-                  ? "bg-rose-950/20 border-rose-500/50 shadow-xl shadow-rose-500/10 ring-1 ring-rose-500/40"
-                  : "bg-white/[0.02] border-white/5 opacity-70 hover:opacity-100"
+                  ? "bg-rose-500/10 dark:bg-rose-950/20 border-rose-500/50 shadow-xl shadow-rose-500/10 ring-1 ring-rose-500/40"
+                  : "bg-[var(--surface-elevated)] border-[var(--border-subtle)] opacity-75 hover:opacity-100"
               }`}
             >
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-2">
-                  <Clock className="w-4 h-4 text-rose-400" />
-                  <span className="text-xs font-bold text-rose-400 uppercase tracking-wider">
+                  <Clock className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+                  <span className="text-xs font-bold text-rose-700 dark:text-rose-400 uppercase tracking-wider">
                     Fastest Arterial Highway
                   </span>
                 </div>
-                {activeMode === "fastest" && <CheckCircle2 className="w-4 h-4 text-rose-400" />}
+                {activeMode === "fastest" && <CheckCircle2 className="w-4 h-4 text-rose-600 dark:text-rose-400" />}
               </div>
 
               <div className="space-y-3">
                 <div>
-                  <div className="text-2xl font-black text-white flex items-baseline gap-2 font-mono">
-                    {activeFastest.durationMins} <span className="text-xs font-sans text-gray-400">mins</span>
-                    <span className="text-xs text-rose-400 font-mono font-normal">
+                  <div className="text-2xl font-black text-[var(--text-primary)] flex items-baseline gap-2 font-mono">
+                    {activeFastest.durationMins} <span className="text-xs font-sans text-[var(--text-muted)]">mins</span>
+                    <span className="text-xs text-rose-600 dark:text-rose-400 font-mono font-normal">
                       High Pollution Corridor
                     </span>
                   </div>
-                  <p className="text-xs text-gray-400 mt-0.5">{activeFastest.via}</p>
+                  <p className="text-xs text-[var(--text-muted)] mt-0.5">{activeFastest.via}</p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-white/5">
-                  <div className="bg-white/5 p-2 rounded-lg">
-                    <p className="text-[10px] text-gray-400 uppercase">Avg Exposure AQI</p>
-                    <p className="text-sm font-bold text-rose-400 font-mono">
+                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[var(--border-subtle)]">
+                  <div className="bg-slate-900/5 dark:bg-white/5 p-2 rounded-lg">
+                    <p className="text-[10px] text-[var(--text-muted)] uppercase">Avg Exposure AQI</p>
+                    <p className="text-sm font-bold text-rose-700 dark:text-rose-400 font-mono">
                       {activeFastest.avgAqi} AQI
                     </p>
                   </div>
-                  <div className="bg-white/5 p-2 rounded-lg">
-                    <p className="text-[10px] text-gray-400 uppercase">Inhaled PM2.5</p>
-                    <p className="text-sm font-bold text-rose-400 font-mono">
+                  <div className="bg-slate-900/5 dark:bg-white/5 p-2 rounded-lg">
+                    <p className="text-[10px] text-[var(--text-muted)] uppercase">Inhaled PM2.5</p>
+                    <p className="text-sm font-bold text-rose-700 dark:text-rose-400 font-mono">
                       {activeFastest.inhaledDoseUg} µg
                     </p>
                   </div>
@@ -390,35 +390,35 @@ export function CleanAirRouteModal({
           </div>
 
           {/* Biological & Pulmonary Health Impact Banner */}
-          <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-500/10 to-transparent border border-emerald-500/20 flex items-center justify-between">
+          <div className="p-4 rounded-xl bg-gradient-to-r from-emerald-500/10 to-transparent border border-emerald-500/25 flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
+              <div className="w-10 h-10 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-600 dark:text-emerald-400 shrink-0">
                 <HeartPulse className="w-5 h-5" />
               </div>
               <div>
-                <p className="text-xs font-bold text-white">
+                <p className="text-xs font-bold text-[var(--text-primary)]">
                   Lung Protection Dividend: -{reductionPct}% Inhaled Fine Particulates
                 </p>
-                <p className="text-[11px] text-gray-400">
+                <p className="text-[11px] text-[var(--text-muted)]">
                   Choosing the green corridor avoids {Math.max(0, activeFastest.inhaledDoseUg - activeClean.inhaledDoseUg).toFixed(1)} µg of alveolar toxic deposition for just {extraMinutes} extra minutes of travel time.
                 </p>
               </div>
             </div>
-            <span className="hidden sm:inline-block px-3 py-1 rounded-lg bg-emerald-500/20 text-emerald-400 font-mono text-xs font-bold shrink-0">
+            <span className="hidden sm:inline-block px-3 py-1 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-mono text-xs font-bold shrink-0">
               {routeLoading ? "OSRM Syncing..." : liveRouteData ? "OSRM Live Route" : "Health Optimal"}
             </span>
           </div>
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-white/10 bg-white/[0.02] flex flex-wrap items-center justify-between gap-3">
-          <div className="text-xs text-gray-400 font-mono">
-            Mode: <span className="text-white font-bold">{activeMode === "clean" ? "Green Corridor" : "Fastest Route"}</span>
+        <div className="p-4 border-t border-[var(--border-subtle)] bg-[var(--surface-elevated)] flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs text-[var(--text-muted)] font-mono">
+            Mode: <span className="text-[var(--text-primary)] font-bold">{activeMode === "clean" ? "Green Corridor" : "Fastest Route"}</span>
           </div>
           <div className="flex items-center gap-2">
             <button
               onClick={onClose}
-              className="px-4 py-2 rounded-lg bg-white/5 hover:bg-white/10 text-gray-300 text-xs font-medium transition-colors cursor-pointer"
+              className="px-4 py-2 rounded-lg bg-slate-900/5 dark:bg-white/5 hover:bg-slate-900/10 dark:hover:bg-white/10 text-[var(--text-secondary)] text-xs font-medium transition-colors cursor-pointer"
             >
               Dismiss
             </button>
