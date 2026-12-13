@@ -103,7 +103,18 @@ export const aqiApi = {
     apiFetch<{
       city: string;
       bounds: [[number, number], [number, number]];
-      grid: { lat: number; lon: number; value: number; unit: string }[];
+      grid: {
+        lat: number;
+        lon: number;
+        value: number;
+        pm25?: number | null;
+        no2?: number | null;
+        aod_550nm?: number | null;
+        dust_ug_m3?: number | null;
+        uncertainty_margin?: number;
+        summary?: string;
+        unit: string;
+      }[];
       source?: string;
       source_classification?: "real_measurement" | "open_meteo_proxy" | "simulated_satellite_grid" | "fallback_value" | "unavailable";
       source_type?: string;

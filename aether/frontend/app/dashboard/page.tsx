@@ -140,7 +140,9 @@ export default function DashboardPage() {
   const [showDownlinkHUD, setShowDownlinkHUD] = useState(false);
   const [committeeOpen, setCommitteeOpen] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
-  const [satelliteGrid, setSatelliteGrid] = useState<{ lat: number; lon: number; value: number }[]>([]);
+  const [satelliteGrid, setSatelliteGrid] = useState<
+    Awaited<ReturnType<typeof api.satelliteGrid>>["grid"]
+  >([]);
   const [satelliteSource, setSatelliteSource] = useState<{
     source: string;
     source_classification: string;

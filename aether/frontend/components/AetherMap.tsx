@@ -39,7 +39,17 @@ interface AetherMapProps {
   windSpeed?: number;
   windDir?: number;
   showSatellite?: boolean;
-  satelliteGrid?: { lat: number; lon: number; value: number; uncertainty_margin?: number }[];
+  satelliteGrid?: {
+    lat: number;
+    lon: number;
+    value: number;
+    pm25?: number | null;
+    no2?: number | null;
+    aod_550nm?: number | null;
+    dust_ug_m3?: number | null;
+    uncertainty_margin?: number;
+    summary?: string;
+  }[];
   showRoute?: boolean;
   wardDetail?: WardDetail | null;
   citizenReports?: import("@/lib/api").CitizenReport[];
@@ -727,36 +737,72 @@ export function AetherMap({
         {/* Sentinel-5P NO2 Satellite Layer */}
         {showSatellite &&
           (satelliteGrid || []).map((gridPoint, idx) => {
-            const opacity = Math.min(0.65, Math.max(0.08, gridPoint.value / 4.0));
-            const color = gridPoint.value > 2.5 ? "#ef4444" : gridPoint.value > 1.4 ? "#f97316" : "#eab308";
+            const opacity = Math.min(0.45, Math.max(0.14, gridPoint.value / 5.5));
+            const isHigh = gridPoint.value > 2.5;
+            const isMod = gridPoint.value > 1.4;
+            const color = isHigh ? "#ef4444" : isMod ? "#f97316" : "#eab308";
+            const badgeText = isHigh ? "Elevated Plume" : isMod ? "Moderate" : "Low";
 
             return (
               <CircleMarker
                 key={`sat-${idx}`}
                 center={[gridPoint.lat, gridPoint.lon]}
-                radius={28}
+                radius={34}
                 pathOptions={{
                   fillColor: color,
                   fillOpacity: opacity,
-                  color: "transparent",
-                  weight: 0,
+                  color,
+                  opacity: 0.35,
+                  weight: 1,
                 }}
               >
                 <Popup className="aether-popup">
-                  <div className="text-slate-900 dark:text-slate-100 bg-white/95 dark:bg-[#091020]/95 backdrop-blur-xl border border-slate-900/12 dark:border-white/15 p-3 rounded-2xl shadow-2xl text-xs space-y-1">
-                    <div className="font-bold border-b border-slate-900/10 dark:border-white/10 pb-1 text-orange-500">
-                      Sentinel-5P TROPOMI NO₂
+                  <div className="text-slate-900 dark:text-slate-100 bg-white/95 dark:bg-[#091020]/95 backdrop-blur-xl border border-slate-900/12 dark:border-white/15 p-3 rounded-2xl shadow-2xl text-xs space-y-2 min-w-[225px]">
+                    <div className="flex items-center justify-between border-b border-slate-900/10 dark:border-white/10 pb-1.5 gap-2">
+                      <span className="font-bold text-orange-600 dark:text-orange-400">
+                        Atmospheric &amp; NO₂ Proxy
+                      </span>
+                      <span
+                        className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase ${
+                          isHigh
+                            ? "bg-red-500/15 text-red-700 dark:text-red-300"
+                            : isMod
+                              ? "bg-orange-500/15 text-orange-700 dark:text-orange-300"
+                              : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                        }`}
+                      >
+                        {badgeText}
+                      </span>
                     </div>
-                    <div>
-                      <strong>Tropospheric Column:</strong> {gridPoint.value} × 10⁻⁴ mol/m²
-                    </div>
-                    {gridPoint.uncertainty_margin !== undefined && (
-                      <div>
-                        <strong>Precision Margin:</strong> ± {gridPoint.uncertainty_margin}
-                      </div>
+
+                    {gridPoint.summary && (
+                      <p className="text-[11px] font-medium text-slate-800 dark:text-slate-200 leading-snug">
+                        {gridPoint.summary}
+                      </p>
                     )}
-                    <div className="text-[10px] text-slate-500 dark:text-[#9AA6B8] pt-0.5 font-mono">
-                      Lat: {gridPoint.lat.toFixed(3)} · Lon: {gridPoint.lon.toFixed(3)}
+
+                    <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                      <div className="bg-slate-900/5 dark:bg-white/5 rounded-lg px-2 py-1">
+                        <span className="block text-[9px] text-slate-500 dark:text-slate-400">Traffic NO₂</span>
+                        <span className="font-bold font-mono">{gridPoint.no2 != null ? `${gridPoint.no2} µg/m³` : "N/A"}</span>
+                      </div>
+                      <div className="bg-slate-900/5 dark:bg-white/5 rounded-lg px-2 py-1">
+                        <span className="block text-[9px] text-slate-500 dark:text-slate-400">Fine Dust PM₂.₅</span>
+                        <span className="font-bold font-mono">{gridPoint.pm25 != null ? `${gridPoint.pm25} µg/m³` : "N/A"}</span>
+                      </div>
+                      <div className="bg-slate-900/5 dark:bg-white/5 rounded-lg px-2 py-1">
+                        <span className="block text-[9px] text-slate-500 dark:text-slate-400">Sky Haze (AOD)</span>
+                        <span className="font-bold font-mono">{gridPoint.aod_550nm != null ? gridPoint.aod_550nm : "N/A"}</span>
+                      </div>
+                      <div className="bg-slate-900/5 dark:bg-white/5 rounded-lg px-2 py-1">
+                        <span className="block text-[9px] text-slate-500 dark:text-slate-400">Coarse Dust</span>
+                        <span className="font-bold font-mono">{gridPoint.dust_ug_m3 != null ? `${gridPoint.dust_ug_m3} µg/m³` : "N/A"}</span>
+                      </div>
+                    </div>
+
+                    <div className="text-[9.5px] text-slate-500 dark:text-[#9AA6B8] pt-1 border-t border-slate-900/10 dark:border-white/10 font-mono">
+                      NO₂ Column: {gridPoint.value} × 10⁻⁴ mol/m²
+                      {gridPoint.uncertainty_margin !== undefined ? ` (±${gridPoint.uncertainty_margin})` : ""}
                     </div>
                   </div>
                 </Popup>

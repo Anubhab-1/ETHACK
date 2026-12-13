@@ -51,12 +51,13 @@ def search_copernicus_s5p_product(city: str) -> Optional[Dict]:
         .replace("+00:00", "Z")
     )
 
-    # Construct OData query URL
+    # Construct OData query URL (Sentinel-5P product names use S5P_NRTI_L2__NO2 or S5P_OFFL_L2__NO2)
     url = "https://catalogue.dataspace.copernicus.eu/odata/v1/Products"
     params: dict[str, str | int] = {
         "$filter": (
+            f"Collection/Name eq 'SENTINEL-5P' and "
             f"OData.CSC.Intersects(area=geography'SRID=4326;{wkt}') and "
-            f"contains(Name,'S5P_L2__NO2') and "
+            f"contains(Name,'NO2') and "
             f"ContentDate/Start gt {start_date}"
         ),
         "$orderby": "ContentDate/Start desc",
@@ -134,13 +135,13 @@ def fetch_calibrated_satellite_grid(city: str) -> Dict:
     s5p_meta = search_copernicus_s5p_product(city)
     s5p_real = s5p_meta is not None
     if not s5p_meta:
-        # Fallback metadata if API call timed out/failed
+        # Honest fallback metadata if Copernicus catalog had no recent NO2 pass or timed out
         s5p_meta = {
-            "product_id": "s5p-fallback-uuid-010101",
-            "product_name": f"S5P_L2__NO2____MOCK_PASS_{city.upper()}_LATEST.nc",
+            "product_id": "open-meteo-surface-proxy",
+            "product_name": f"OPEN_METEO_REGIONAL_PROXY_{city.upper()}",
             "fetched_at": datetime.now(timezone.utc).isoformat(),
-            "orbit": str(45200 + hash(city) % 500),
-            "source": "Sentinel-5P (Copernicus API Offline)",
+            "orbit": "N/A",
+            "source": "Regional Atmospheric Proxy (Open-Meteo)",
         }
 
     # 2. Extract grid coordinates
@@ -181,6 +182,7 @@ def fetch_calibrated_satellite_grid(city: str) -> Dict:
         if isinstance(raw, dict):
             raw = [raw]
 
+        seen_cells: set[tuple[float, float]] = set()
         for i, entry in enumerate(raw):
             lat = entry.get("latitude")
             lon = entry.get("longitude")
@@ -193,6 +195,11 @@ def fetch_calibrated_satellite_grid(city: str) -> Dict:
             if lat is None or lon is None:
                 continue
 
+            cell_key = (round(float(lat), 4), round(float(lon), 4))
+            if cell_key in seen_cells:
+                continue
+            seen_cells.add(cell_key)
+
             # Calibrate surface pm25/no2 + satellite AOD (550nm) to column density (mol/m2)
             calibrated_value = calibrate_surface_to_column(pm25, no2)
             if aod is not None:
@@ -203,16 +210,24 @@ def fetch_calibrated_satellite_grid(city: str) -> Dict:
             pixel_noise = 0.05 + 0.05 * math.sin(rng_seed)
             uncertainty = round(0.08 * calibrated_value + pixel_noise, 3)
 
+            if calibrated_value > 2.5 or (pm25 is not None and pm25 > 60):
+                summary = "High haze & traffic plume — mask advised on main roads"
+            elif calibrated_value > 1.4 or (pm25 is not None and pm25 > 30):
+                summary = "Moderate traffic NO₂ & haze — limit heavy roadside exertion"
+            else:
+                summary = "Low regional NO₂ & haze — clear atmospheric dispersion"
+
             grid.append(
                 {
-                    "lat": round(lat, 4),
-                    "lon": round(lon, 4),
+                    "lat": cell_key[0],
+                    "lon": cell_key[1],
                     "value": calibrated_value,
                     "pm25": pm25,
                     "no2": no2,
                     "aod_550nm": round(float(aod), 3) if aod is not None else None,
                     "dust_ug_m3": round(float(dust), 1) if dust is not None else None,
                     "uncertainty_margin": uncertainty,
+                    "summary": summary,
                     "unit": "10^-4 mol/m²",
                 }
             )
