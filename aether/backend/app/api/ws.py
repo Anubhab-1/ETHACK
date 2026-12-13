@@ -101,6 +101,7 @@ async def websocket_live_aqi(
                 station_ids = [s.id for s in stations]
                 station_map = {s.id: s for s in stations}
 
+                points: list[dict[str, Any]] = []
                 if station_ids:
                     # Query latest readings for active stations
                     latest_subq = (
@@ -123,7 +124,6 @@ async def websocket_live_aqi(
                         .all()
                     )
 
-                    points: list[dict[str, Any]] = []
                     for r in readings:
                         if r.station_id in station_map:
                             s = station_map[r.station_id]
@@ -147,15 +147,17 @@ async def websocket_live_aqi(
                                 }
                             )
 
-                    # Push telemetry package
-                    await websocket.send_json(
-                        {
-                            "type": "telemetry_update",
-                            "city": current_city,
-                            "station_count": len(points),
-                            "readings": points,
-                        }
-                    )
+                # Push telemetry package even when station_count == 0
+                await websocket.send_json(
+                    {
+                        "type": "telemetry_update",
+                        "city": current_city,
+                        "station_count": len(points),
+                        "readings": points,
+                    }
+                )
+
+                if station_ids:
 
                     # Check for threshold spikes (AQI >= 300)
                     for p in points:

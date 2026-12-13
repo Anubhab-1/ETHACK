@@ -27,7 +27,7 @@ jobs:
     env:
       DATABASE_URL: postgresql+psycopg2://aether:aether_ci_password@localhost:5432/aether_test
       APP_ENV: testing
-      AETHER_AUTH_REQUIRED: "false"
+      AETHER_AUTH_REQUIRED: "true"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
