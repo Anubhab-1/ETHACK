@@ -58,7 +58,7 @@ if settings.sentry_dsn:
             dsn=settings.sentry_dsn,
             sample_rate=settings.sentry_error_sample_rate,
             traces_sample_rate=settings.sentry_traces_sample_rate,
-            profiles_sample_rate=settings.sentry_profiles_sample_rate,
+            profile_session_sample_rate=settings.sentry_profiles_sample_rate,
             environment=settings.app_env,
             release=os.getenv("AETHER_RELEASE", "aether@2.0.0"),
         )
