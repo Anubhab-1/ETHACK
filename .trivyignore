@@ -1,0 +1,3 @@
+# setuptools is upgraded to 84.2.1 in aether/backend/Dockerfile and ensurepip is removed;
+# Trivy reports a stale 70.3.0 entry from the upstream python:3.11-slim third-party SBOM.
+CVE-2025-47273
