@@ -5,13 +5,15 @@ ENV PYTHONUNBUFFERED=1
 
 WORKDIR /backend
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends \
     build-essential \
     libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir --default-timeout=120 --retries=5 -r requirements.txt
+RUN pip install --no-cache-dir --upgrade pip setuptools wheel \
+    && pip install --no-cache-dir --default-timeout=120 --retries=5 -r requirements.txt
 
 COPY . .
 
