@@ -66,6 +66,7 @@ async def websocket_live_aqi(
 
     await websocket.accept()
     subscribed_city = city
+    disconnect_event = asyncio.Event()
     logger.info(f"🔌 WebSocket subscriber connected: city={subscribed_city}")
 
     async def read_incoming():
@@ -82,11 +83,13 @@ async def websocket_live_aqi(
                         )
         except (WebSocketDisconnect, RuntimeError):
             pass
+        finally:
+            disconnect_event.set()
 
     reader_task = asyncio.create_task(read_incoming())
 
     try:
-        while True:
+        while not disconnect_event.is_set():
             db = SessionLocal()
             try:
                 current_city = subscribed_city
@@ -214,8 +217,12 @@ async def websocket_live_aqi(
             finally:
                 db.close()
 
-            # Sleep for 10 seconds before broadcasting next tick
-            await asyncio.sleep(10)
+            # Sleep for 10 seconds before broadcasting next tick, waking immediately on disconnect
+            try:
+                await asyncio.wait_for(disconnect_event.wait(), timeout=10)
+                break
+            except asyncio.TimeoutError:
+                pass
 
     except (WebSocketDisconnect, RuntimeError):
         pass
