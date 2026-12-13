@@ -1,4 +1,4 @@
-const CACHE_NAME = "aether-cache-v4";
+const CACHE_NAME = "aether-cache-v5";
 const PRECACHE_ASSETS = [
   "/",
   "/dashboard",
@@ -46,6 +46,11 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+
+  // Never serve stale Next.js build chunks or RSC payloads across deploys
+  if (url.pathname.startsWith("/_next/") || url.searchParams.has("_rsc")) {
+    return;
+  }
 
   // 1. API requests: Network-First, cache fresh responses for offline reading
   if (url.pathname.startsWith("/api/")) {
