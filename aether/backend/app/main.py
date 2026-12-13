@@ -84,8 +84,12 @@ async def lifespan(app: FastAPI):
         else:
             from app.services.cache_store import _get_redis
 
+            allow_mem = os.environ.get("AETHER_ALLOW_IN_MEMORY_CACHE", "false").lower() == "true"
             if _get_redis() is None:
-                raise RuntimeError("Redis connection is required in production for rate limiting.")
+                if allow_mem:
+                    logger.warning("Redis unavailable; running single-worker in-memory cache fallback (AETHER_ALLOW_IN_MEMORY_CACHE=true).")
+                else:
+                    raise RuntimeError("Redis connection is required in production for rate limiting.")
             from app.scripts.bootstrap import run_bootstrap
 
             run_bootstrap(include_mock_reports=False)
