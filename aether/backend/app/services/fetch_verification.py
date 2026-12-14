@@ -11,7 +11,6 @@ import math
 import random
 from datetime import datetime, timezone
 
-import requests
 from sqlalchemy.orm import Session
 
 from app.models import Reading, Station, VerificationReading
