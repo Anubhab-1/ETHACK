@@ -34,8 +34,42 @@ CITY_BOUNDS: dict[str, tuple[float, float, float, float]] = {
 }
 
 WAQI_BOUNDS_URL = "https://api.waqi.info/map/bounds/"
+WAQI_SEARCH_URL = "https://api.waqi.info/search/"
 WAQI_FEED_URL = "https://api.waqi.info/feed/{station}/"
 OPEN_METEO_AQ_URL = "https://air-quality-api.open-meteo.com/v1/air-quality"
+
+# US EPA AQI breakpoints (C_low, C_high, I_low, I_high) used by WAQI iaqi sub-indices
+_EPA_PM25_BP: list[tuple[float, float, int, int]] = [
+    (0.0, 9.0, 0, 50),
+    (9.1, 35.4, 51, 100),
+    (35.5, 55.4, 101, 150),
+    (55.5, 150.4, 151, 200),
+    (150.5, 225.4, 201, 300),
+    (225.5, 325.4, 301, 500),
+]
+_EPA_PM10_BP: list[tuple[float, float, int, int]] = [
+    (0.0, 54.0, 0, 50),
+    (55.0, 154.0, 51, 100),
+    (155.0, 254.0, 101, 150),
+    (255.0, 354.0, 151, 200),
+    (355.0, 424.0, 201, 300),
+    (425.0, 604.0, 301, 500),
+]
+
+
+def _epa_subindex_to_concentration(
+    subindex: float, breakpoints: list[tuple[float, float, int, int]]
+) -> float:
+    """Invert a WAQI US-EPA AQI sub-index back to raw ug/m3 concentration."""
+    if subindex <= 0:
+        return 0.0
+    for c_lo, c_hi, i_lo, i_hi in breakpoints:
+        if subindex <= i_hi:
+            conc = c_lo + ((subindex - i_lo) / max(1, i_hi - i_lo)) * (c_hi - c_lo)
+            return round(max(0.0, conc), 2)
+    c_lo, c_hi, i_lo, i_hi = breakpoints[-1]
+    conc = c_lo + ((subindex - i_lo) / max(1, i_hi - i_lo)) * (c_hi - c_lo)
+    return round(max(0.0, conc), 2)
 
 CITY_CENTERS: dict[str, tuple[float, float]] = {
     "Kolkata": (22.5726, 88.3639),
@@ -138,61 +172,117 @@ def fetch_waqi_bounds(city: str) -> list[dict] | None:
     lat_min, lon_min, lat_max, lon_max = bounds
     latlng = f"{lat_min},{lon_min},{lat_max},{lon_max}"
 
+    station_candidates: dict[int, dict] = {}
+    any_success = False
+
+    # 1. Bounding-box query
     try:
         resp = requests.get(
             WAQI_BOUNDS_URL,
             params={"token": token, "latlng": latlng},
-            timeout=15,
+            timeout=12,
         )
         resp.raise_for_status()
         data = resp.json()
-
-        if data.get("status") != "ok":
-            logger.error(
-                f"WAQI API error for {city}: {data.get('data', 'unknown error')}"
-            )
-            return None
-
-        stations = data.get("data", [])
-        logger.info(f"WAQI: fetched {len(stations)} stations for {city}")
-        return stations
-
-    except requests.Timeout:
-        logger.error(f"WAQI API timeout for {city}")
-        return None
+        if data.get("status") == "ok":
+            any_success = True
+            for raw in data.get("data", []):
+                uid = raw.get("uid")
+                aqi_val = raw.get("aqi")
+                if uid is not None and aqi_val not in (None, "-", ""):
+                    station_candidates[int(uid)] = raw
     except Exception as e:
-        logger.error(f"WAQI API error for {city}: {e}")
+        logger.warning(f"WAQI bounds query failed for {city}: {e}")
+
+    # 2. City-keyword search (catches live CPCB stations when map/bounds returns '-')
+    try:
+        s_resp = requests.get(
+            WAQI_SEARCH_URL,
+            params={"token": token, "keyword": city},
+            timeout=12,
+        )
+        s_resp.raise_for_status()
+        s_data = s_resp.json()
+        if s_data.get("status") == "ok":
+            any_success = True
+            for raw in s_data.get("data", []):
+                uid = raw.get("uid")
+                aqi_val = raw.get("aqi")
+                if uid is not None and aqi_val not in (None, "-", ""):
+                    station_candidates.setdefault(int(uid), raw)
+    except Exception as e:
+        logger.warning(f"WAQI search query failed for {city}: {e}")
+
+    if not any_success:
         return None
+
+    # 3. Enrich valid stations with per-station /feed/@uid/ for real iaqi & coordinates
+    uids_to_enrich = list(station_candidates.keys())[:16]
+    enriched_stations: list[dict] = []
+
+    def _fetch_feed(uid: int) -> dict | None:
+        try:
+            f_resp = requests.get(
+                WAQI_FEED_URL.format(station=f"@{uid}"),
+                params={"token": token},
+                timeout=8,
+            )
+            f_resp.raise_for_status()
+            f_data = f_resp.json()
+            if f_data.get("status") == "ok" and isinstance(f_data.get("data"), dict):
+                return f_data["data"]
+        except Exception:
+            pass
+        return station_candidates.get(uid)
+
+    if uids_to_enrich:
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            for item in pool.map(_fetch_feed, uids_to_enrich):
+                if item:
+                    enriched_stations.append(item)
+
+    logger.info(f"WAQI: fetched {len(enriched_stations)} valid stations for {city}")
+    return enriched_stations
 
 
 def parse_waqi_station(raw: dict) -> dict | None:
-    """Parse a single WAQI station dict into AETHER's reading format."""
+    """Parse a single WAQI station dict (from /map/bounds/ or /feed/@uid/) into AETHER's reading format."""
     try:
-        uid = raw.get("uid")
-        station_info = raw.get("station", {})
-        name = station_info.get("name", f"Station-{uid}")
+        uid = raw.get("uid") or raw.get("idx")
+        station_info = raw.get("station") or {}
+        city_info = raw.get("city") or {}
+        name = station_info.get("name") or city_info.get("name") or f"Station-{uid}"
         lat = raw.get("lat")
         lon = raw.get("lon")
+        if (lat is None or lon is None) and isinstance(city_info.get("geo"), list) and len(city_info["geo"]) >= 2:
+            lat, lon = city_info["geo"][0], city_info["geo"][1]
+        if (lat is None or lon is None) and isinstance(station_info.get("geo"), list) and len(station_info["geo"]) >= 2:
+            lat, lon = station_info["geo"][0], station_info["geo"][1]
+
         aqi_val = raw.get("aqi")
         # WAQI uses "-" for unavailable
-        if aqi_val == "-" or aqi_val is None:
+        if aqi_val == "-" or aqi_val is None or aqi_val == "":
             return None
 
         aqi = float(aqi_val)
         category = aqi_to_category(aqi)
 
-        # Extract pollutant components only when actually reported by WAQI iaqi (never fabricate)
-        iaqi = raw.get("iaqi", {})
-        pm25 = float(iaqi["pm25"]["v"]) if "pm25" in iaqi and "v" in iaqi["pm25"] else None
-        pm10 = float(iaqi["pm10"]["v"]) if "pm10" in iaqi and "v" in iaqi["pm10"] else None
-        no2 = float(iaqi["no2"]["v"]) if "no2" in iaqi and "v" in iaqi["no2"] else None
-        so2 = float(iaqi["so2"]["v"]) if "so2" in iaqi and "v" in iaqi["so2"] else None
-        co = float(iaqi["co"]["v"]) if "co" in iaqi and "v" in iaqi["co"] else None
-        o3 = float(iaqi["o3"]["v"]) if "o3" in iaqi and "v" in iaqi["o3"] else None
+        # WAQI iaqi values are US-EPA AQI sub-indices; invert PM2.5/PM10 back to raw ug/m3
+        iaqi = raw.get("iaqi") or {}
+        pm25_sub = float(iaqi["pm25"]["v"]) if "pm25" in iaqi and "v" in iaqi["pm25"] else None
+        pm10_sub = float(iaqi["pm10"]["v"]) if "pm10" in iaqi and "v" in iaqi["pm10"] else None
+        pm25 = _epa_subindex_to_concentration(pm25_sub, _EPA_PM25_BP) if pm25_sub is not None else None
+        pm10 = _epa_subindex_to_concentration(pm10_sub, _EPA_PM10_BP) if pm10_sub is not None else None
+        no2 = None
+        so2 = None
+        co = None
+        o3 = None
 
-        # Recompute India CPCB AQI when particulate concentrations are available; otherwise keep WAQI AQI
+        # Compute India CPCB NAQI from true ug/m3 particulate concentrations
         if pm25 is not None or pm10 is not None:
-            cpcb_aqi, cpcb_cat = compute_indian_aqi(pm25=pm25, pm10=pm10, no2=no2, so2=so2, co=co, o3=o3)
+            cpcb_aqi, cpcb_cat = compute_indian_aqi(pm25=pm25, pm10=pm10)
             if cpcb_aqi is not None:
                 aqi = cpcb_aqi
                 category = cpcb_cat
