@@ -311,7 +311,7 @@ export function AtmosphericBackdrop({
               ? "linear-gradient(180deg, rgba(5,9,20,0.32) 0%, rgba(5,9,20,0.44) 36%, rgba(5,9,20,0.92) 66%, #050914 80%), linear-gradient(90deg, rgba(5,9,20,0.84) 0%, rgba(5,9,20,0.52) 44%, rgba(5,9,20,0.14) 76%, rgba(5,9,20,0.48) 100%)"
               : "linear-gradient(180deg, rgba(3,7,18,0.68) 0%, rgba(3,7,18,0.92) 42%, #030712 75%)"
             : variant === "hero"
-              ? "linear-gradient(180deg, rgba(235,242,250,0.28) 0%, rgba(235,242,250,0.42) 38%, rgba(235,242,250,0.88) 66%, #EBF1F8 80%), linear-gradient(90deg, rgba(235,242,250,0.84) 0%, rgba(235,242,250,0.56) 46%, rgba(235,242,250,0.12) 80%, rgba(235,242,250,0.45) 100%)"
+              ? "linear-gradient(180deg, rgba(235,242,250,0.72) 0%, rgba(235,242,250,0.68) 38%, rgba(235,242,250,0.92) 66%, #EBF1F8 80%), linear-gradient(90deg, rgba(235,242,250,0.88) 0%, rgba(235,242,250,0.72) 48%, rgba(235,242,250,0.38) 80%, rgba(235,242,250,0.58) 100%)"
               : "linear-gradient(180deg, rgba(242,246,252,0.62) 0%, rgba(242,246,252,0.90) 48%, #f8fafc 78%)",
         }}
       />
