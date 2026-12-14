@@ -92,7 +92,8 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${plusJakarta.variable} ${playfairDisplay.variable} ${jetbrainsMono.variable} ${notoBengali.variable} ${notoDevanagari.variable}`}
+      data-theme="dark"
+      className={`dark ${inter.variable} ${plusJakarta.variable} ${playfairDisplay.variable} ${jetbrainsMono.variable} ${notoBengali.variable} ${notoDevanagari.variable}`}
       data-scroll-behavior="smooth"
       suppressHydrationWarning
     >
@@ -111,7 +112,7 @@ export default function RootLayout({
         ))}
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var s=localStorage.getItem("aether_theme");var t=(s==="light"||s==="dark")?s:(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.setAttribute("data-theme",t);if(t==="dark"){document.documentElement.classList.add("dark");}else{document.documentElement.classList.remove("dark");}}catch(e){}})();`,
+            __html: `(function(){try{var s=localStorage.getItem("aether_theme");var t=(s==="light"||s==="dark")?s:"dark";document.documentElement.setAttribute("data-theme",t);if(t==="dark"){document.documentElement.classList.add("dark");}else{document.documentElement.classList.remove("dark");}}catch(e){}})();`,
           }}
         />
         <link rel="manifest" href="/manifest.json" />

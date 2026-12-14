@@ -21,17 +21,17 @@ export function PublicHeader() {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
+    const saved = localStorage.getItem("aether_theme");
     const attr = document.documentElement.getAttribute("data-theme");
-    if (attr === "dark" || attr === "light") {
-      setTheme(attr);
-    } else {
-      const saved = localStorage.getItem("aether_theme");
-      if (saved === "dark" || saved === "light") {
-        setTheme(saved);
-      } else {
-        setTheme(window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-      }
-    }
+    const resolved: "light" | "dark" =
+      saved === "light" || saved === "dark"
+        ? saved
+        : attr === "light" || attr === "dark"
+          ? attr
+          : "dark";
+    setTheme(resolved);
+    document.documentElement.setAttribute("data-theme", resolved);
+    document.documentElement.classList.toggle("dark", resolved === "dark");
   }, []);
 
   const toggleTheme = () => {

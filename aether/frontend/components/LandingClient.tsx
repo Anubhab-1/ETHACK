@@ -111,11 +111,13 @@ export function LandingClient({ initialSummary = null }: { initialSummary?: Land
 
   useEffect(() => {
     const syncTheme = () => {
-      setIsDark(document.documentElement.getAttribute("data-theme") !== "light");
+      const attr = document.documentElement.getAttribute("data-theme");
+      const hasDarkClass = document.documentElement.classList.contains("dark");
+      setIsDark(attr === "dark" || (attr !== "light" && hasDarkClass));
     };
     syncTheme();
     const obs = new MutationObserver(syncTheme);
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class"] });
     return () => obs.disconnect();
   }, []);
 
