@@ -297,7 +297,10 @@ def get_current_aqi_for_ward(
     else:
         subq = (
             db.query(Reading.station_id, func.max(Reading.measured_at).label("latest_time"))
-            .filter(Reading.station_id.in_(list(station_map.keys())))
+            .filter(
+                Reading.station_id.in_(list(station_map.keys())),
+                Reading.source != "open_meteo_aq",
+            )
             .group_by(Reading.station_id)
             .subquery()
         )

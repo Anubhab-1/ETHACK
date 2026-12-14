@@ -356,13 +356,7 @@ def get_aqi_heatmap(
     valid_readings = [
         r
         for r in latest_data
-        if r.station_id in station_map
-        and r.aqi is not None
-        and (
-            not r.measured_at
-            or (now_naive - (r.measured_at.replace(tzinfo=None) if r.measured_at.tzinfo else r.measured_at)).total_seconds()
-            <= 360 * 60
-        )
+        if r.station_id in station_map and r.aqi is not None
     ]
     station_points = [
         (station_map[r.station_id].lat, station_map[r.station_id].lon, r.aqi)
