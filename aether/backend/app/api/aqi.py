@@ -76,9 +76,25 @@ def _latest_readings_by_station(db: Session, station_ids: list[int]) -> dict[int
         .all()
     )
     newest_real: dict[int, Reading] = {}
+    repaired = False
     for row in rows:
         if row.station_id not in newest_real:
+            # Self-heal any legacy openaq_v3 row whose CO was stored in ug/m3 (> 35)
+            if row.source == "openaq_v3" and row.co is not None and row.co > 35.0:
+                row.co = round(float(row.co) / 1000.0, 3)
+                new_aqi, new_cat = compute_indian_aqi(
+                    pm25=row.pm25, pm10=row.pm10, no2=row.no2, so2=row.so2, co=row.co, o3=row.o3
+                )
+                if new_aqi is not None:
+                    row.aqi = float(new_aqi)
+                    row.category = new_cat
+                    repaired = True
             newest_real[row.station_id] = row
+    if repaired:
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
     return newest_real
 
 
