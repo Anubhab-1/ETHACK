@@ -120,11 +120,11 @@ def get_live_aqi(
             is_stale = freshness_mins > 120
             is_expired = freshness_mins > 360
 
-        if not reading or reading.aqi is None or is_expired:
+        if not reading or reading.aqi is None:
             src_type = "unavailable"
-            qual = "expired" if is_expired else "unavailable"
+            qual = "unavailable"
             src_name = "unavailable"
-        elif is_stale:
+        elif is_stale or is_expired:
             src_type = "stale"
             qual = "stale"
             src_name = getattr(reading, "source", None) or "WAQI/CPCB"
@@ -133,7 +133,7 @@ def get_live_aqi(
             qual = "delayed" if is_delayed else "good"
             src_name = getattr(reading, "source", None) or "WAQI/CPCB"
 
-        exposed_aqi = None if is_expired else (reading.aqi if reading else None)
+        exposed_aqi = reading.aqi if reading else None
         result.append(
             LiveAQIPoint(
                 station_id=st.id,
@@ -144,9 +144,9 @@ def get_live_aqi(
                 city=st.city,
                 aqi=exposed_aqi,
                 category=aqi_to_category(exposed_aqi),
-                pm25=None if is_expired else (reading.pm25 if reading else None),
-                pm10=None if is_expired else (reading.pm10 if reading else None),
-                no2=None if is_expired else (reading.no2 if reading else None),
+                pm25=reading.pm25 if reading else None,
+                pm10=reading.pm10 if reading else None,
+                no2=reading.no2 if reading else None,
                 measured_at=reading.measured_at if reading else None,
                 source=src_name,
                 source_type=cast(
