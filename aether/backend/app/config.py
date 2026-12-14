@@ -66,6 +66,8 @@ class Settings(BaseSettings):
 
     # WAQI (World Air Quality Index) — real CPCB data, free token at https://aqicn.org/api/
     waqi_token: str = ""
+    # OpenAQ v3 — optional secondary reference station API key
+    openaq_api_key: str = ""
 
     # Open-Meteo
     open_meteo_base: str = "https://api.open-meteo.com/v1/forecast"
@@ -95,6 +97,7 @@ class Settings(BaseSettings):
             "twilio_account_sid",
             "twilio_auth_token",
             "waqi_token",
+            "openaq_api_key",
         ]:
             val = getattr(self, placeholder_field, "")
             if val and ("your_" in val or val in ("YOUR_TOKEN", "changeme")):

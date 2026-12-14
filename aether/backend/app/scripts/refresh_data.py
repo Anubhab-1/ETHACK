@@ -162,9 +162,18 @@ def refresh_all(db: Session) -> dict:
 
             if waqi_result["status"] != "ok" or waqi_result.get("readings_inserted", 0) == 0:
                 needs_retry = True
-                logger.warning(
-                    f"WAQI returned no new readings for {city} ({waqi_result.get('reason', 'all_stations_empty')}). Keeping existing real station readings (marked delayed/stale until next update)."
-                )
+                try:
+                    from app.services.fetch_openaq import fetch_and_store_openaq
+
+                    oaq_res = fetch_and_store_openaq(city, db)
+                    if oaq_res.get("readings_inserted", 0) > 0:
+                        logger.info(f"Inserted {oaq_res['readings_inserted']} OpenAQ v3 readings for {city}")
+                    else:
+                        logger.warning(
+                            f"WAQI returned no new readings for {city} ({waqi_result.get('reason', 'all_stations_empty')}). Keeping existing real station readings (marked delayed/stale until next update)."
+                        )
+                except Exception as oaq_exc:
+                    logger.warning(f"OpenAQ v3 fallback skipped for {city}: {oaq_exc}")
             else:
                 try:
                     _backfill_missing_pollutants(city, db)

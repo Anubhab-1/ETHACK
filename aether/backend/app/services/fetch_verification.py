@@ -24,41 +24,20 @@ OPENAQ_API_URL = "https://api.openaq.org/v2/measurements"
 
 def fetch_openaq_baseline(lat: float, lon: float) -> dict | None:
     """
-    Attempt to fetch nearby public sensor measurements from OpenAQ API.
-    Uses short timeout to avoid blocking main thread when offline or rate-limited.
+    Attempt to fetch nearby public sensor measurements from OpenAQ v3 API
+    (when OPENAQ_API_KEY is configured).
     """
-    try:
-        # Check within 5km radius
-        params: dict[str, str | int | list[str]] = {
-            "coordinates": f"{lat},{lon}",
-            "radius": 5000,
-            "limit": 1,
-            "parameter": ["pm25", "pm10"],
-            "order_by": "datetime",
-            "sort": "desc",
-        }
-        resp = requests.get(OPENAQ_API_URL, params=params, timeout=2.0)
-        if resp.status_code == 200:
-            data = resp.json()
-            results = data.get("results", [])
-            if results:
-                res = results[0]
-                return {
-                    "pm25": res.get("value")
-                    if res.get("parameter") == "pm25"
-                    else None,
-                    "pm10": res.get("value")
-                    if res.get("parameter") == "pm10"
-                    else None,
-                    "measured_at": datetime.fromisoformat(
-                        res["date"]["utc"].replace("Z", "+00:00")
-                    ),
-                    "source": "OpenAQ Public Network",
-                }
-    except Exception:
-        # Fail silently to allow seamless fallback
-        pass
-    return None
+    from app.services.fetch_openaq import fetch_openaq_v3_point
+
+    data = fetch_openaq_v3_point(lat, lon, radius_m=5000)
+    if not data:
+        return None
+    return {
+        "pm25": data.get("pm25"),
+        "pm10": data.get("pm10"),
+        "measured_at": data["measured_at"],
+        "source": "OpenAQ v3 Public Network",
+    }
 
 
 def fetch_and_store_verification(city: str, db: Session) -> dict:
