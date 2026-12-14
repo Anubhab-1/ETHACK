@@ -7,6 +7,7 @@ No API key required.
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -26,11 +27,29 @@ CITY_COORDS = {
 }
 
 _WEATHER_FC_CACHE: dict[tuple[str, int], tuple[float, list[dict]]] = {}
+_WEATHER_HIST_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_OPEN_METEO_COOLDOWN_UNTIL: float = 0.0
 
 
 def fetch_weather(city: str = "Kolkata", db: Optional[Session] = None) -> list[dict]:
-    """Fetch hourly weather from Open-Meteo API (free, no key)."""
+    """Fetch hourly weather from Open-Meteo API with TTL cache and 429 rate-limit backoff."""
+    global _OPEN_METEO_COOLDOWN_UNTIL
+    now_mono = time.monotonic()
+
+    cached = _WEATHER_HIST_CACHE.get(city)
+    if cached and cached[0] > now_mono:
+        return cached[1]
+
+    if now_mono < _OPEN_METEO_COOLDOWN_UNTIL:
+        logger.warning(f"Open-Meteo cooldown active ({int(_OPEN_METEO_COOLDOWN_UNTIL - now_mono)}s left); skipping fetch for {city}")
+        return cached[1] if cached else []
+
     coords = CITY_COORDS.get(city, CITY_COORDS["Kolkata"])
+    past_days = 7
+    if db is not None:
+        has_recent = db.query(Weather.id).filter(Weather.city == city, Weather.is_forecast.is_(False)).first()
+        if has_recent:
+            past_days = 2
 
     try:
         params: dict[str, str | int | float] = {
@@ -38,10 +57,16 @@ def fetch_weather(city: str = "Kolkata", db: Optional[Session] = None) -> list[d
             "longitude": coords["lon"],
             "hourly": "temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,surface_pressure,precipitation",
             "timezone": "UTC",
-            "past_days": 7,
+            "past_days": past_days,
             "forecast_days": 0,
         }
         resp = requests.get(settings.open_meteo_base, params=params, timeout=15)
+        if resp.status_code == 429:
+            retry_after = resp.headers.get("Retry-After")
+            cooldown_sec = min(900, max(120, int(retry_after))) if (retry_after and retry_after.isdigit()) else 300
+            _OPEN_METEO_COOLDOWN_UNTIL = time.monotonic() + cooldown_sec
+            logger.warning(f"Open-Meteo 429 rate limit for {city}; backing off for {cooldown_sec}s.")
+            return cached[1] if cached else []
         resp.raise_for_status()
         data = resp.json()
 
@@ -68,12 +93,13 @@ def fetch_weather(city: str = "Kolkata", db: Optional[Session] = None) -> list[d
                 }
             )
 
+        _WEATHER_HIST_CACHE[city] = (time.monotonic() + 600.0, records)
         logger.info(f"Fetched {len(records)} weather records for {city}")
         return records
 
     except Exception as e:
         logger.error(f"Open-Meteo API error: {e}")
-        return []
+        return cached[1] if cached else []
 
 
 def upsert_weather(records: list[dict], city: str, db: Session) -> int:
