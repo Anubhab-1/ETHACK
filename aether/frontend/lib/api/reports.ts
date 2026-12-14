@@ -31,6 +31,12 @@ export const reportsApi = {
       method: "POST",
     }),
 
+  updateCitizenReportStatus: (reportId: number, status: "pending" | "verified" | "resolved") =>
+    apiFetch<CitizenReport>(`/api/reports/${reportId}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
+
   getReportDetails: (reportId: number) =>
     apiFetch<CitizenReport>(`/api/reports/${reportId}`),
 

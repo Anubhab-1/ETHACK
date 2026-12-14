@@ -267,6 +267,11 @@ export interface CitizenReport {
   user_has_upvoted?: boolean;
   created_at: string;
   ward_name?: string;
+  linked_action_id?: number | null;
+  linked_action_status?: string | null;
+  linked_action_text?: string | null;
+  resolved_at?: string | null;
+  is_verified?: boolean;
 }
 
 export interface CitizenReportInput {

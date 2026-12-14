@@ -294,8 +294,17 @@ class CitizenReportOut(BaseModel):
     user_has_upvoted: bool = False
     created_at: datetime
     ward_name: Optional[str] = None
+    linked_action_id: Optional[int] = None
+    linked_action_status: Optional[str] = None
+    linked_action_text: Optional[str] = None
+    resolved_at: Optional[datetime] = None
+    is_verified: bool = False
 
     model_config = {"from_attributes": True}
+
+
+class CitizenReportStatusUpdate(BaseModel):
+    status: Literal["pending", "verified", "resolved"]
 
 
 # ── Citizen Subscriptions ──────────────────────────────────────────────────────

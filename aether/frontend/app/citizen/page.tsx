@@ -61,6 +61,7 @@ export default function CitizenHubPage() {
   const [pinLoading, setPinLoading] = useState(false);
   const [reports, setReports] = useState<CitizenReport[]>([]);
   const [myReportsOnly, setMyReportsOnly] = useState(false);
+  const [feedFilter, setFeedFilter] = useState<"all" | "verified" | "resolved">("all");
   const [openMenuId, setOpenMenuId] = useState<number | null>(null);
   const [confirmDeleteReport, setConfirmDeleteReport] = useState<CitizenReport | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -315,7 +316,15 @@ export default function CitizenHubPage() {
       setReports((prev) =>
         prev.map((r) =>
           r.id === id
-            ? { ...r, upvote_count: updated.upvote_count, user_has_upvoted: true }
+            ? {
+                ...r,
+                upvote_count: updated.upvote_count,
+                user_has_upvoted: true,
+                is_verified: updated.is_verified,
+                linked_action_id: updated.linked_action_id,
+                linked_action_status: updated.linked_action_status,
+                status: updated.status,
+              }
             : r
         )
       );
@@ -323,6 +332,16 @@ export default function CitizenHubPage() {
       showToast("You have already upvoted this report.");
     } finally {
       setUpvotingId(null);
+    }
+  };
+
+  const handleReportStatusChange = async (id: number, status: "verified" | "resolved") => {
+    try {
+      const updated = await api.updateCitizenReportStatus(id, status);
+      setReports((prev) => prev.map((r) => (r.id === id ? updated : r)));
+      showToast(`Report marked ${status}.`);
+    } catch {
+      showToast("Official permissions required to update report status.");
     }
   };
 
@@ -715,22 +734,50 @@ export default function CitizenHubPage() {
             )}
 
             <div className="lg:col-span-7 space-y-3">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-text-primary">
-                  {myReportsOnly ? `My Reports (${reports.length})` : `Live Community Feed (${reports.length})`}
+                  {myReportsOnly ? `My Reports (${reports.length})` : `Verified Citizen Feed (${reports.length})`}
                 </h2>
-                {user && (
-                  <button
-                    type="button"
-                    onClick={() => setMyReportsOnly((v) => !v)}
-                    className={`px-3 py-1 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${myReportsOnly
-                        ? "bg-orange-500/15 border-orange-500/40 text-orange-800 dark:text-orange-400"
-                        : "bg-surface-elevated border-border-subtle text-text-secondary hover:text-text-primary"
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: "all", label: `All (${reports.length})` },
+                      {
+                        id: "verified",
+                        label: `Verified (${reports.filter((r) => r.is_verified || r.status === "verified" || r.linked_action_id != null).length})`,
+                      },
+                      {
+                        id: "resolved",
+                        label: `Resolved (${reports.filter((r) => r.status === "resolved" || r.linked_action_status === "resolved").length})`,
+                      },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setFeedFilter(f.id)}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                        feedFilter === f.id
+                          ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-800 dark:text-emerald-300"
+                          : "bg-surface-elevated border-border-subtle text-text-secondary hover:text-text-primary"
                       }`}
-                  >
-                    My reports
-                  </button>
-                )}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                  {user && (
+                    <button
+                      type="button"
+                      onClick={() => setMyReportsOnly((v) => !v)}
+                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${myReportsOnly
+                          ? "bg-orange-500/15 border-orange-500/40 text-orange-800 dark:text-orange-400"
+                          : "bg-surface-elevated border-border-subtle text-text-secondary hover:text-text-primary"
+                        }`}
+                    >
+                      My reports
+                    </button>
+                  )}
+                </div>
               </div>
               {reportsLoading && reports.length === 0 ? (
                 <div className="space-y-3">
@@ -757,25 +804,77 @@ export default function CitizenHubPage() {
                 </div>
               ) : (
                 <StaggerContainer className="space-y-3">
-                  {reports.map((rep) => {
-                    const isOfficial = user?.role === "commissioner" || user?.role === "field_officer";
+                  {reports
+                    .filter((rep) => {
+                      const isResolved = rep.status === "resolved" || rep.linked_action_status === "resolved";
+                      const isVerified = Boolean(rep.is_verified || rep.status === "verified" || rep.linked_action_id != null || isResolved);
+                      if (feedFilter === "verified") return isVerified && !isResolved;
+                      if (feedFilter === "resolved") return isResolved;
+                      return true;
+                    })
+                    .map((rep) => {
+                    const isOfficial = user?.role === "commissioner" || user?.role === "field_officer" || user?.role === "admin";
                     const canDelete = Boolean(
                       user && (isOfficial || (rep.user_id != null && rep.user_id === user.id))
                     );
+                    const isResolved = rep.status === "resolved" || rep.linked_action_status === "resolved";
+                    const isDispatched = Boolean(rep.linked_action_id != null || rep.linked_action_status === "deployed");
+                    const isVerified = Boolean(rep.is_verified || rep.status === "verified" || isDispatched || isResolved);
                     return (
                       <StaggerItem
                         key={rep.id}
                         className="p-4 rounded-xl surface-card flex items-start justify-between gap-4 relative"
                       >
-                        <div className="space-y-1 min-w-0">
+                        <div className="space-y-2 min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2 text-xs">
                             <span className="font-bold text-text-primary">{rep.ward_name || `${city} Ward #${rep.ward_id}`}</span>
                             <span className="px-2 py-0.5 rounded text-[10px] font-semibold uppercase bg-orange-500/15 text-orange-800 dark:text-orange-400">
                               {rep.report_type.replace("_", " ")}
                             </span>
                             <span className="text-[10px] text-text-muted">{rep.severity}</span>
+                            {isResolved ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                                ✓ Resolved
+                              </span>
+                            ) : isVerified ? (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-700 dark:text-sky-300 border border-sky-500/30">
+                                {isDispatched ? `Inspector Dispatched (#${rep.linked_action_id})` : "✓ Verified"}
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-surface-elevated text-text-muted border border-border-subtle">
+                                Pending Review
+                              </span>
+                            )}
                           </div>
                           <p className="text-xs text-text-secondary">{rep.description}</p>
+
+                          {/* 3-Step Resolution Tracker */}
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1 text-[10px]">
+                            <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold">
+                              1. Submitted
+                            </span>
+                            <span className="text-text-muted">→</span>
+                            <span
+                              className={`px-2 py-0.5 rounded font-semibold ${
+                                isVerified
+                                  ? "bg-sky-500/15 text-sky-700 dark:text-sky-300"
+                                  : "bg-surface-elevated text-text-muted"
+                              }`}
+                            >
+                              2. {isDispatched ? "Dispatched" : "Verified"}
+                            </span>
+                            <span className="text-text-muted">→</span>
+                            <span
+                              className={`px-2 py-0.5 rounded font-semibold ${
+                                isResolved
+                                  ? "bg-emerald-500/20 text-emerald-700 dark:text-emerald-300"
+                                  : "bg-surface-elevated text-text-muted"
+                              }`}
+                            >
+                              3. Resolved{rep.resolved_at ? ` (${new Date(rep.resolved_at).toLocaleDateString("en-IN")})` : ""}
+                            </span>
+                          </div>
+
                           {rep.photo_url && (
                             <a
                               href={rep.photo_url.startsWith("/") ? `${API_BASE}${rep.photo_url}` : rep.photo_url}
@@ -817,7 +916,31 @@ export default function CitizenHubPage() {
                                 <MoreHorizontal className="w-3.5 h-3.5" />
                               </button>
                               {openMenuId === rep.id && (
-                                <div className="absolute right-0 mt-1 w-32 rounded-xl border border-border-subtle bg-surface-2 shadow-lg py-1 z-20">
+                                <div className="absolute right-0 mt-1 w-40 rounded-xl border border-border-subtle bg-surface-2 shadow-lg py-1 z-20">
+                                  {isOfficial && !isVerified && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenMenuId(null);
+                                        void handleReportStatusChange(rep.id, "verified");
+                                      }}
+                                      className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-sky-700 dark:text-sky-300 hover:bg-surface-elevated cursor-pointer text-left"
+                                    >
+                                      <span>✓ Mark Verified</span>
+                                    </button>
+                                  )}
+                                  {isOfficial && !isResolved && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setOpenMenuId(null);
+                                        void handleReportStatusChange(rep.id, "resolved");
+                                      }}
+                                      className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-emerald-700 dark:text-emerald-300 hover:bg-surface-elevated cursor-pointer text-left"
+                                    >
+                                      <span>✓ Mark Resolved</span>
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     onClick={() => {

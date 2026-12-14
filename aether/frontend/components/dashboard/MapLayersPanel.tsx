@@ -49,6 +49,7 @@ interface MapLayersPanelProps {
   hasCommuteRoute: boolean;
   onClearCommuteRoute: () => void;
   onToggleCalibration: () => void;
+  isOfficerOrAbove?: boolean;
   heatmapData?: HeatmapPoint[];
   selectedWardId?: number | null;
   onSelectWard?: (ward: HeatmapPoint) => void;
@@ -131,6 +132,7 @@ export function MapLayersPanel({
   hasCommuteRoute,
   onClearCommuteRoute,
   onToggleCalibration,
+  isOfficerOrAbove = false,
   heatmapData = [],
   selectedWardId = null,
   onSelectWard,
@@ -426,14 +428,16 @@ export function MapLayersPanel({
                 Clear route overlay
               </button>
             )}
-            <button
-              type="button"
-              onClick={onToggleCalibration}
-              className="w-full py-1.5 px-3 text-[10px] bg-slate-900/5 dark:bg-white/[0.05] hover:bg-slate-900/10 dark:hover:bg-white/10 border border-slate-900/10 dark:border-white/10 text-amber-700 dark:text-amber-300 rounded-xl font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5"
-            >
-              <Sparkles className="w-3 h-3" />
-              <span>Satellite Calibration Curve</span>
-            </button>
+            {isOfficerOrAbove && (
+              <button
+                type="button"
+                onClick={onToggleCalibration}
+                className="w-full py-1.5 px-3 text-[10px] bg-slate-900/5 dark:bg-white/[0.05] hover:bg-slate-900/10 dark:hover:bg-white/10 border border-slate-900/10 dark:border-white/10 text-amber-700 dark:text-amber-300 rounded-xl font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>Satellite Calibration Curve</span>
+              </button>
+            )}
           </div>
         </>
       )}

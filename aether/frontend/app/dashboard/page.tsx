@@ -68,7 +68,7 @@ const CITIES = ["Kolkata", "Delhi", "Mumbai"];
 
 
 export default function DashboardPage() {
-  const { city, setCity, setSelectedWardId, setSelectedWardName, authUser } = useAether();
+  const { city, setCity, setSelectedWardId, setSelectedWardName, authUser, isOfficerOrAbove } = useAether();
 
   const pendingWardIdRef = useRef<number | null>(null);
 
@@ -1027,6 +1027,7 @@ export default function DashboardPage() {
                           setBriefingOpen(false);
                           setDiagnosticsOpen(false);
                         }}
+                        isOfficerOrAbove={isOfficerOrAbove}
                         heatmapData={simulatedHeatmapData}
                         selectedWardId={selectedWard?.id ?? null}
                         onSelectWard={(ward) => {

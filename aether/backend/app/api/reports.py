@@ -16,6 +16,7 @@ from app.services.audit import record_audit_event
 from app.schemas import (
     CitizenReportIn,
     CitizenReportOut,
+    CitizenReportStatusUpdate,
     InspectorRoutesInput,
     LegalQueryInput,
 )
@@ -82,6 +83,54 @@ def _resolve_db_user(db: Session, user_claims: Optional[dict]) -> Optional[User]
     return db.query(User).filter(User.email == email, User.is_active.is_(True)).first()
 
 
+def _enrich_report_outputs(
+    db: Session,
+    rows: list[tuple[CitizenReport, Optional[str]]],
+    city: str,
+    upvoted_ids: set[int],
+) -> List[CitizenReportOut]:
+    """Batch-attach linked EnforcementAction status and verification flags to citizen reports."""
+    if not rows:
+        return []
+    ward_ids = list({r.ward_id for r, _ in rows})
+    actions = (
+        db.query(EnforcementAction)
+        .filter(
+            EnforcementAction.city == city,
+            EnforcementAction.ward_id.in_(ward_ids),
+        )
+        .order_by(EnforcementAction.created_at.desc())
+        .all()
+    )
+    action_by_key: dict[tuple[int, str], EnforcementAction] = {}
+    action_by_ward: dict[int, EnforcementAction] = {}
+    for act in actions:
+        key = (act.ward_id, (act.target_type or "").lower())
+        action_by_key.setdefault(key, act)
+        action_by_ward.setdefault(act.ward_id, act)
+
+    out_list: List[CitizenReportOut] = []
+    for report, ward_name in rows:
+        out = CitizenReportOut.model_validate(report)
+        out.ward_name = ward_name or f"Ward #{report.ward_id}"
+        out.user_has_upvoted = report.id in upvoted_ids
+        linked = action_by_key.get((report.ward_id, (report.report_type or "").lower())) or action_by_ward.get(report.ward_id)
+        if linked:
+            out.linked_action_id = linked.id
+            out.linked_action_status = linked.status
+            out.linked_action_text = linked.action_text
+            out.resolved_at = linked.resolved_at
+            if linked.status == "resolved" and out.status != "resolved":
+                out.status = "resolved"
+        out.is_verified = (
+            out.status in ("verified", "resolved")
+            or out.upvote_count >= 3
+            or out.linked_action_id is not None
+        )
+        out_list.append(out)
+    return out_list
+
+
 @router.get("/reports", response_model=List[CitizenReportOut])
 def get_reports(
     city: str = Query("Kolkata"),
@@ -115,14 +164,7 @@ def get_reports(
             .all()
         }
 
-    reports = []
-    for report, ward_name in results:
-        out = CitizenReportOut.model_validate(report)
-        out.ward_name = ward_name or f"Ward #{report.ward_id}"
-        out.user_has_upvoted = report.id in upvoted_ids
-        reports.append(out)
-
-    return reports
+    return _enrich_report_outputs(db, results, city, upvoted_ids)
 
 
 @router.post("/reports", response_model=CitizenReportOut)
@@ -246,10 +288,43 @@ def get_report_by_id(
             is not None
         )
 
-    out = CitizenReportOut.model_validate(report)
-    out.ward_name = ward_name or f"Ward #{report.ward_id}"
-    out.user_has_upvoted = upvoted
+    out = _enrich_report_outputs(db, [(report, ward_name)], report.city, {report.id} if upvoted else set())[0]
     return out
+
+
+@router.patch("/reports/{report_id}/status", response_model=CitizenReportOut)
+def update_report_status(
+    report_id: int,
+    payload: CitizenReportStatusUpdate,
+    user: dict = Depends(require_role("field_officer", "commissioner", "admin")),
+    db: Session = Depends(get_db),
+):
+    """Allow municipal officials to verify or resolve a citizen incident report."""
+    db_user = _resolve_db_user(db, user)
+    report = (
+        db.query(CitizenReport)
+        .filter(CitizenReport.id == report_id, CitizenReport.deleted_at.is_(None))
+        .first()
+    )
+    if not report:
+        raise HTTPException(status_code=404, detail="Report not found")
+
+    report.status = payload.status
+    ward = db.query(Ward).filter(Ward.id == report.ward_id).first()
+    record_audit_event(
+        db,
+        actor_username=db_user.email if db_user else str(user.get("sub", "official")),
+        actor_role=db_user.role if db_user else str(user.get("role", "field_officer")),
+        action=f"report.{payload.status}",
+        entity_type="citizen_report",
+        entity_id=report.id,
+        city=report.city,
+        details={"status": payload.status, "ward_id": report.ward_id},
+        commit=False,
+    )
+    db.commit()
+    db.refresh(report)
+    return _enrich_report_outputs(db, [(report, ward.name if ward else None)], report.city, set())[0]
 
 
 @router.delete("/reports/{report_id}")

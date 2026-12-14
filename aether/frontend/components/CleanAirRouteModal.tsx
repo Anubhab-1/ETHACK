@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { X, Navigation, ShieldCheck, Clock, ArrowRight, HeartPulse, Sparkles, CheckCircle2 } from "lucide-react";
-import { api, CleanRouteLeg } from "@/lib/api";
+import { useState, useEffect, useMemo } from "react";
+import { X, Navigation, ShieldCheck, Clock, ArrowRight, HeartPulse, Sparkles, CheckCircle2, MapPin, ArrowLeftRight, LocateFixed } from "lucide-react";
+import { api, CleanRouteLeg, HeatmapPoint } from "@/lib/api";
 
 interface CleanAirRouteModalProps {
   isOpen: boolean;
@@ -154,8 +154,17 @@ export function CleanAirRouteModal({
   onApplyRouteToMap,
 }: CleanAirRouteModalProps) {
   const cityPresets = PRESETS[city] || PRESETS.Kolkata;
+  const [routeInputMode, setRouteInputMode] = useState<"custom" | "presets">("custom");
   const [selectedPreset, setSelectedPreset] = useState<CommutePreset>(cityPresets[0]);
   const [activeMode, setActiveMode] = useState<"clean" | "fastest">("clean");
+
+  // Custom Origin -> Destination state
+  const [cityWards, setCityWards] = useState<HeatmapPoint[]>([]);
+  const [originWardId, setOriginWardId] = useState<number | "gps" | "">("");
+  const [destWardId, setDestWardId] = useState<number | "">("");
+  const [gpsCoords, setGpsCoords] = useState<{ lat: number; lon: number } | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<string | null>(null);
+
   const [liveRouteData, setLiveRouteData] = useState<{
     source: string;
     fastest: CleanRouteLeg;
@@ -166,16 +175,66 @@ export function CleanAirRouteModal({
 
   useEffect(() => {
     setSelectedPreset((PRESETS[city] || PRESETS.Kolkata)[0]);
+    setOriginWardId("");
+    setDestWardId("");
+    setGpsCoords(null);
+    setGpsStatus(null);
     setLiveRouteData(null);
     setRouteError(null);
   }, [city]);
 
+  // Load city wards for Origin -> Destination picker
   useEffect(() => {
     if (!isOpen) return;
-    const pts = selectedPreset.cleanRoute.waypoints;
-    if (!pts || pts.length < 2) return;
-    const [oLat, oLon] = pts[0];
-    const [dLat, dLon] = pts[pts.length - 1];
+    let active = true;
+    api.heatmap(city)
+      .then((wards) => {
+        if (!active) return;
+        const sorted = [...wards].sort((a, b) => a.ward_name.localeCompare(b.ward_name));
+        setCityWards(sorted);
+        if (sorted.length >= 2) {
+          setOriginWardId((prev) => (prev === "" ? sorted[0].ward_id : prev));
+          setDestWardId((prev) => (prev === "" ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length / 2))].ward_id : prev));
+        }
+      })
+      .catch(() => {
+        if (active) setCityWards([]);
+      });
+    return () => { active = false; };
+  }, [isOpen, city]);
+
+  const resolvedEndpoints = useMemo(() => {
+    if (routeInputMode === "presets") {
+      const pts = selectedPreset.cleanRoute.waypoints;
+      if (!pts || pts.length < 2) return null;
+      return {
+        oLat: pts[0][0],
+        oLon: pts[0][1],
+        dLat: pts[pts.length - 1][0],
+        dLon: pts[pts.length - 1][1],
+      };
+    }
+    let oLat: number | null = null;
+    let oLon: number | null = null;
+    if (originWardId === "gps" && gpsCoords) {
+      oLat = gpsCoords.lat;
+      oLon = gpsCoords.lon;
+    } else if (typeof originWardId === "number") {
+      const ow = cityWards.find((w) => w.ward_id === originWardId);
+      if (ow) {
+        oLat = ow.lat;
+        oLon = ow.lon;
+      }
+    }
+    const dw = typeof destWardId === "number" ? cityWards.find((w) => w.ward_id === destWardId) : null;
+    if (oLat === null || oLon === null || !dw) return null;
+    if (Math.abs(oLat - dw.lat) < 0.0005 && Math.abs(oLon - dw.lon) < 0.0005) return null;
+    return { oLat, oLon, dLat: dw.lat, dLon: dw.lon };
+  }, [routeInputMode, selectedPreset, originWardId, destWardId, gpsCoords, cityWards]);
+
+  useEffect(() => {
+    if (!isOpen || !resolvedEndpoints) return;
+    const { oLat, oLon, dLat, dLon } = resolvedEndpoints;
     let active = true;
     setRouteLoading(true);
     setLiveRouteData(null);
@@ -190,17 +249,43 @@ export function CleanAirRouteModal({
             clean: res.clean_route,
           });
         } else {
-          setRouteError("Live OSRM routing unavailable — showing baseline corridor preset.");
+          setRouteError("Live OSRM street routing unavailable — showing baseline corridor estimate.");
         }
       })
       .catch(() => {
-        if (active) setRouteError("Live OSRM routing failed — showing baseline corridor preset.");
+        if (active) setRouteError("Live OSRM street routing failed — showing baseline corridor estimate.");
       })
       .finally(() => {
         if (active) setRouteLoading(false);
       });
     return () => { active = false; };
-  }, [isOpen, city, selectedPreset]);
+  }, [isOpen, city, resolvedEndpoints]);
+
+  const handleUseMyLocation = () => {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setGpsStatus("Geolocation unavailable in this browser.");
+      return;
+    }
+    setGpsStatus("Locating...");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGpsCoords({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+        setOriginWardId("gps");
+        setGpsStatus("Using your GPS location");
+      },
+      () => {
+        setGpsStatus("Location permission denied.");
+      },
+      { enableHighAccuracy: true, timeout: 8000 }
+    );
+  };
+
+  const handleSwapEndpoints = () => {
+    if (originWardId === "gps" || originWardId === "" || destWardId === "") return;
+    const prevOrigin = originWardId;
+    setOriginWardId(destWardId);
+    setDestWardId(prevOrigin);
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -260,32 +345,133 @@ export function CleanAirRouteModal({
 
         {/* Content */}
         <div className="p-5 overflow-y-auto space-y-5">
-          {/* Preset Selector */}
-          <div>
-            <label className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider block mb-2">
-              Select City Transit Corridor ({city})
-            </label>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-              {cityPresets.map((preset) => (
-                <button
-                  key={preset.id}
-                  onClick={() => setSelectedPreset(preset)}
-                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                    selectedPreset.id === preset.id
-                      ? "bg-orange-500/10 border-orange-500/40 text-[var(--text-primary)] shadow-lg"
-                      : "bg-[var(--surface-elevated)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-hover)]"
-                  }`}
-                >
-                  <p className="text-xs font-semibold text-[var(--text-primary)] mb-1">{preset.name}</p>
-                  <p className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5 truncate">
-                    <span>{preset.origin}</span>
-                    <ArrowRight className="w-3 h-3 text-orange-500 dark:text-orange-400 shrink-0" />
-                    <span>{preset.destination}</span>
-                  </p>
-                </button>
-              ))}
+          {/* Mode Tabs: Custom Origin->Destination vs Popular Corridors */}
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="inline-flex p-1 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border-subtle)] text-xs">
+              <button
+                type="button"
+                onClick={() => setRouteInputMode("custom")}
+                className={`px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
+                  routeInputMode === "custom"
+                    ? "bg-emerald-500 text-white shadow-sm"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                Custom Origin → Destination
+              </button>
+              <button
+                type="button"
+                onClick={() => setRouteInputMode("presets")}
+                className={`px-3 py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
+                  routeInputMode === "presets"
+                    ? "bg-emerald-500 text-white shadow-sm"
+                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                Popular Corridors ({city})
+              </button>
             </div>
+            {routeLoading && (
+              <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-mono animate-pulse">
+                Calculating OSRM street routes...
+              </span>
+            )}
           </div>
+
+          {routeInputMode === "custom" ? (
+            <div className="p-3.5 rounded-xl bg-[var(--surface-elevated)] border border-[var(--border-subtle)] space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] gap-2.5 items-end">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label htmlFor="clean-route-origin" className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1">
+                      <MapPin className="w-3 h-3 text-emerald-500" /> Origin
+                    </label>
+                    <button
+                      type="button"
+                      onClick={handleUseMyLocation}
+                      className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <LocateFixed className="w-3 h-3" /> Use GPS
+                    </button>
+                  </div>
+                  <select
+                    id="clean-route-origin"
+                    value={originWardId}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setOriginWardId(v === "gps" ? "gps" : v ? Number(v) : "");
+                    }}
+                    className="w-full px-3 py-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-2)] text-xs text-[var(--text-primary)]"
+                  >
+                    {gpsCoords && <option value="gps">My Current GPS Location</option>}
+                    {cityWards.map((w) => (
+                      <option key={w.ward_id} value={w.ward_id}>
+                        {w.ward_name} {w.aqi != null ? `(AQI ${Math.round(w.aqi)})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleSwapEndpoints}
+                  disabled={originWardId === "gps" || !originWardId || !destWardId}
+                  title="Swap origin and destination"
+                  aria-label="Swap origin and destination"
+                  className="p-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-2)] text-[var(--text-muted)] hover:text-[var(--text-primary)] disabled:opacity-40 cursor-pointer self-center md:self-end"
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5" />
+                </button>
+
+                <div>
+                  <label htmlFor="clean-route-dest" className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-muted)] flex items-center gap-1 mb-1">
+                    <Navigation className="w-3 h-3 text-orange-500" /> Destination
+                  </label>
+                  <select
+                    id="clean-route-dest"
+                    value={destWardId}
+                    onChange={(e) => setDestWardId(e.target.value ? Number(e.target.value) : "")}
+                    className="w-full px-3 py-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-2)] text-xs text-[var(--text-primary)]"
+                  >
+                    {cityWards.map((w) => (
+                      <option key={w.ward_id} value={w.ward_id}>
+                        {w.ward_name} {w.aqi != null ? `(AQI ${Math.round(w.aqi)})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              {gpsStatus && (
+                <p className="text-[10px] text-[var(--text-muted)]">{gpsStatus}</p>
+              )}
+            </div>
+          ) : (
+            <div>
+              <label className="text-xs font-semibold text-[var(--text-muted)] uppercase tracking-wider block mb-2">
+                Select City Transit Corridor ({city})
+              </label>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                {cityPresets.map((preset) => (
+                  <button
+                    key={preset.id}
+                    onClick={() => setSelectedPreset(preset)}
+                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                      selectedPreset.id === preset.id
+                        ? "bg-orange-500/10 border-orange-500/40 text-[var(--text-primary)] shadow-lg"
+                        : "bg-[var(--surface-elevated)] border-[var(--border-subtle)] text-[var(--text-secondary)] hover:border-[var(--border-hover)]"
+                    }`}
+                  >
+                    <p className="text-xs font-semibold text-[var(--text-primary)] mb-1">{preset.name}</p>
+                    <p className="text-[11px] text-[var(--text-muted)] flex items-center gap-1.5 truncate">
+                      <span>{preset.origin}</span>
+                      <ArrowRight className="w-3 h-3 text-orange-500 dark:text-orange-400 shrink-0" />
+                      <span>{preset.destination}</span>
+                    </p>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* Comparison Cards */}
           {routeError && (
