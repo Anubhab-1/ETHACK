@@ -229,6 +229,7 @@ def get_landing_summary(
             for key in pollutant_counts
             if pollutant_counts[key] > 0
         }
+        used_open_meteo_proxy = False
         if not avg_map:
             from app.services.fetch_waqi import fetch_city_open_meteo_pollutants
 
@@ -237,6 +238,18 @@ def get_landing_summary(
                 for label, k in (("PM2.5", "pm25"), ("PM10", "pm10"), ("NO2", "no2"), ("O3", "o3"), ("SO2", "so2")):
                     if om_aq.get(k) is not None:
                         avg_map[label] = float(om_aq[k])  # type: ignore[arg-type]
+                if avg_aqi is None:
+                    om_aqi, _ = compute_indian_aqi(
+                        pm25=om_aq.get("pm25"),
+                        pm10=om_aq.get("pm10"),
+                        no2=om_aq.get("no2"),
+                        so2=om_aq.get("so2"),
+                        co=om_aq.get("co"),
+                        o3=om_aq.get("o3"),
+                    )
+                    if om_aqi is not None:
+                        avg_aqi = round(om_aqi)
+                        used_open_meteo_proxy = True
 
         for label, kw in (("PM2.5", "pm25"), ("PM10", "pm10"), ("NO2", "no2"), ("O3", "o3"), ("SO2", "so2")):
             if label in avg_map:
@@ -301,6 +314,8 @@ def get_landing_summary(
 
         if avg_aqi is None:
             provenance = "unavailable"
+        elif used_open_meteo_proxy:
+            provenance = "open_meteo_proxy"
         elif stale_count == len(measured) and measured:
             provenance = "stale"
         else:

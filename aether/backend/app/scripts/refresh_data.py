@@ -160,10 +160,10 @@ def refresh_all(db: Session) -> dict:
             waqi_result = city_res["waqi"]
             summary[city] = waqi_result
 
-            if waqi_result["status"] != "ok":
+            if waqi_result["status"] != "ok" or waqi_result.get("readings_inserted", 0) == 0:
                 needs_retry = True
                 logger.warning(
-                    f"WAQI unavailable for {city} ({waqi_result.get('reason')}). Trying Open-Meteo AQ fallback."
+                    f"WAQI returned no usable readings for {city} ({waqi_result.get('reason', 'all_stations_empty')}). Trying Open-Meteo AQ fallback."
                 )
                 try:
                     fb_count = _fallback_open_meteo_aq_readings(city, db)
