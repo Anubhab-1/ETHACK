@@ -77,6 +77,8 @@ def readiness_check(request: Request, db: Session = Depends(get_db)):
         "db_dialect": "postgresql" if "postgresql" in settings.database_url else "sqlite",
         "scheduler_running": scheduler_running,
         "llm_configured": bool(settings.openai_api_key),
+        "smtp_configured": bool(settings.smtp_host and (settings.smtp_from_email or settings.smtp_user)),
+        "twilio_configured": bool(settings.twilio_account_sid and settings.twilio_auth_token and settings.twilio_from_number),
         "sentry_enabled": bool(settings.sentry_dsn),
     }
     if not db_ok:

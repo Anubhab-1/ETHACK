@@ -73,17 +73,24 @@ def send_email_notification(subject: str, body: str, to_email: str | None = None
     local_part, domain = to_email.split("@", 1)
     masked_email = f"{local_part[:1]}***@{domain}"
 
-    if settings.smtp_host and settings.smtp_user and settings.smtp_password:
+    if settings.smtp_host and (settings.smtp_from_email or settings.smtp_user):
         try:
             msg = EmailMessage()
             msg["Subject"] = subject
             msg["From"] = settings.smtp_from_email or settings.smtp_user
             msg["To"] = to_email
             msg.set_content(body)
-            with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as server:
-                server.starttls()
-                server.login(settings.smtp_user, settings.smtp_password)
-                server.send_message(msg)
+            if settings.smtp_port == 465:
+                with smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, timeout=10) as server:
+                    if settings.smtp_user and settings.smtp_password:
+                        server.login(settings.smtp_user, settings.smtp_password)
+                    server.send_message(msg)
+            else:
+                with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as server:
+                    server.starttls()
+                    if settings.smtp_user and settings.smtp_password:
+                        server.login(settings.smtp_user, settings.smtp_password)
+                    server.send_message(msg)
             logger.info(f"📧 SMTP email sent to {masked_email} | Subject: {subject}")
             return "sent_email"
         except Exception as exc:

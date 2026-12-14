@@ -292,6 +292,35 @@ def get_report_by_id(
     return out
 
 
+def _notify_report_author(
+    db: Session, report: CitizenReport, ward_name: str, new_status: str
+) -> None:
+    """Notify the citizen who filed the report when its status changes (verified/resolved)."""
+    if not report.user_id or new_status not in ("verified", "resolved"):
+        return
+    author = db.query(User).filter(User.id == report.user_id, User.is_active.is_(True)).first()
+    if not author:
+        return
+    from app.services.notifier import send_email_notification, send_sms_notification
+
+    label = report.report_type.replace("_", " ").title()
+    status_label = "Verified & Escalated to Inspectors" if new_status == "verified" else "Resolved by Municipal Team"
+    subject = f"AETHER Incident Update · Report #{report.id} {new_status.title()} ({ward_name})"
+    body = (
+        f"Your pollution incident report in {ward_name}, {report.city} has been updated.\n"
+        f"Report #{report.id}: {label}\n"
+        f"New Status: {status_label}\n"
+        f"Open /citizen to track full resolution details."
+    )
+    if author.email:
+        send_email_notification(subject=subject, body=body, to_email=author.email)
+    if author.phone_number:
+        send_sms_notification(
+            f"AETHER Update: Your report #{report.id} ({label} in {ward_name}) is now {new_status.upper()}.",
+            to_number=author.phone_number,
+        )
+
+
 @router.patch("/reports/{report_id}/status", response_model=CitizenReportOut)
 def update_report_status(
     report_id: int,
@@ -311,6 +340,7 @@ def update_report_status(
 
     report.status = payload.status
     ward = db.query(Ward).filter(Ward.id == report.ward_id).first()
+    ward_name = ward.name if ward else f"Ward #{report.ward_id}"
     record_audit_event(
         db,
         actor_username=db_user.email if db_user else str(user.get("sub", "official")),
@@ -324,6 +354,7 @@ def update_report_status(
     )
     db.commit()
     db.refresh(report)
+    _notify_report_author(db, report, ward_name, payload.status)
     return _enrich_report_outputs(db, [(report, ward.name if ward else None)], report.city, set())[0]
 
 
@@ -451,8 +482,11 @@ def upvote_report(
 
     # Get ward name
     ward = db.query(Ward).filter(Ward.id == report.ward_id).first()
+    ward_name = ward.name if ward else f"Ward #{report.ward_id}"
+    if report.upvote_count >= 5 and report.status == "verified":
+        _notify_report_author(db, report, ward_name, "verified")
     out = CitizenReportOut.model_validate(report)
-    out.ward_name = ward.name if ward else f"Ward #{report.ward_id}"
+    out.ward_name = ward_name
     out.user_has_upvoted = True
     return out
 
