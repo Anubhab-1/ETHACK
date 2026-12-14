@@ -62,30 +62,24 @@ _REAL_WAQI_SOURCES = {"waqi", "waqi+open_meteo_aq"}
 
 def _latest_readings_by_station(db: Session, station_ids: list[int]) -> dict[int, Reading]:
     """
-    Return the best latest reading per station.
-    Prefers a non-expired real WAQI reading (<= 360 min) over an open_meteo_aq fallback row
-    so a fallback timestamp a few minutes newer cannot shadow a real hourly CPCB/WAQI reading.
+    Return the latest real CPCB/WAQI reading per station (never returns synthetic/open_meteo_aq fallback AQI).
     """
     if not station_ids:
         return {}
     rows = (
         db.query(Reading)
-        .filter(Reading.station_id.in_(station_ids))
+        .filter(
+            Reading.station_id.in_(station_ids),
+            Reading.source != "open_meteo_aq",
+        )
         .order_by(Reading.measured_at.desc(), Reading.id.desc())
         .all()
     )
-    now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
-    newest_any: dict[int, Reading] = {}
-    newest_fresh_waqi: dict[int, Reading] = {}
+    newest_real: dict[int, Reading] = {}
     for row in rows:
-        sid = row.station_id
-        if sid not in newest_any:
-            newest_any[sid] = row
-        if sid not in newest_fresh_waqi and row.source in _REAL_WAQI_SOURCES and row.measured_at:
-            m_naive = row.measured_at.replace(tzinfo=None) if row.measured_at.tzinfo else row.measured_at
-            if (now_naive - m_naive).total_seconds() <= 360 * 60:
-                newest_fresh_waqi[sid] = row
-    return {sid: newest_fresh_waqi.get(sid, newest_any[sid]) for sid in newest_any}
+        if row.station_id not in newest_real:
+            newest_real[row.station_id] = row
+    return newest_real
 
 
 @router.get("/aqi/live")
@@ -194,6 +188,7 @@ def get_landing_summary(
 
         now_naive = datetime.now(timezone.utc).replace(tzinfo=None)
         measured = []
+        all_real = []
         stale_count = 0
         reading_timestamps: list[datetime] = []
         for reading in latest_readings:
@@ -202,16 +197,19 @@ def get_landing_summary(
             measured_at = reading.measured_at.replace(tzinfo=None) if reading.measured_at.tzinfo else reading.measured_at
             freshness_minutes = max(0, int((now_naive - measured_at).total_seconds() // 60))
             reading_timestamps.append(reading.measured_at)
+            all_real.append(reading)
             if freshness_minutes <= 360:
                 measured.append(reading)
             if freshness_minutes > 120:
                 stale_count += 1
 
-        avg_aqi = round(sum(r.aqi for r in measured if r.aqi is not None) / max(1, len(measured))) if measured else None
+        # If all real CPCB/WAQI readings are delayed (>360m), still display the latest real readings and mark stale
+        display_readings = measured if measured else all_real
+        avg_aqi = round(sum(r.aqi for r in display_readings if r.aqi is not None) / max(1, len(display_readings))) if display_readings else None
 
         pollutant_totals = {"PM2.5": 0.0, "PM10": 0.0, "NO2": 0.0, "O3": 0.0, "SO2": 0.0}
         pollutant_counts = {"PM2.5": 0, "PM10": 0, "NO2": 0, "O3": 0, "SO2": 0}
-        for reading in measured:
+        for reading in display_readings:
             for key, value in (
                 ("PM2.5", reading.pm25),
                 ("PM10", reading.pm10),
@@ -229,7 +227,6 @@ def get_landing_summary(
             for key in pollutant_counts
             if pollutant_counts[key] > 0
         }
-        used_open_meteo_proxy = False
         if not avg_map:
             from app.services.fetch_waqi import fetch_city_open_meteo_pollutants
 
@@ -238,18 +235,6 @@ def get_landing_summary(
                 for label, k in (("PM2.5", "pm25"), ("PM10", "pm10"), ("NO2", "no2"), ("O3", "o3"), ("SO2", "so2")):
                     if om_aq.get(k) is not None:
                         avg_map[label] = float(om_aq[k])  # type: ignore[arg-type]
-                if avg_aqi is None:
-                    om_aqi, _ = compute_indian_aqi(
-                        pm25=om_aq.get("pm25"),
-                        pm10=om_aq.get("pm10"),
-                        no2=om_aq.get("no2"),
-                        so2=om_aq.get("so2"),
-                        co=om_aq.get("co"),
-                        o3=om_aq.get("o3"),
-                    )
-                    if om_aqi is not None:
-                        avg_aqi = round(om_aqi)
-                        used_open_meteo_proxy = True
 
         for label, kw in (("PM2.5", "pm25"), ("PM10", "pm10"), ("NO2", "no2"), ("O3", "o3"), ("SO2", "so2")):
             if label in avg_map:
@@ -266,7 +251,7 @@ def get_landing_summary(
             (next((s.lat for s in stations if s.id == r.station_id), 0),
              next((s.lon for s in stations if s.id == r.station_id), 0),
              r.aqi)
-            for r in measured
+            for r in display_readings
             if r.aqi is not None
         ]
         ward_values: list[dict[str, Any]] = []
@@ -314,9 +299,9 @@ def get_landing_summary(
 
         if avg_aqi is None:
             provenance = "unavailable"
-        elif used_open_meteo_proxy:
-            provenance = "open_meteo_proxy"
-        elif stale_count == len(measured) and measured:
+        elif not measured and all_real:
+            provenance = "stale"
+        elif stale_count == len(display_readings) and display_readings:
             provenance = "stale"
         else:
             provenance = "measured"

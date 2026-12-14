@@ -163,14 +163,8 @@ def refresh_all(db: Session) -> dict:
             if waqi_result["status"] != "ok" or waqi_result.get("readings_inserted", 0) == 0:
                 needs_retry = True
                 logger.warning(
-                    f"WAQI returned no usable readings for {city} ({waqi_result.get('reason', 'all_stations_empty')}). Trying Open-Meteo AQ fallback."
+                    f"WAQI returned no new readings for {city} ({waqi_result.get('reason', 'all_stations_empty')}). Keeping existing real station readings (marked delayed/stale until next update)."
                 )
-                try:
-                    fb_count = _fallback_open_meteo_aq_readings(city, db)
-                    if fb_count > 0:
-                        logger.info(f"Inserted {fb_count} Open-Meteo AQ fallback readings for {city}")
-                except Exception as fb_exc:
-                    logger.warning(f"Open-Meteo AQ fallback failed for {city}: {fb_exc}")
             else:
                 try:
                     _backfill_missing_pollutants(city, db)
