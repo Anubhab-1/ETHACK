@@ -10,6 +10,7 @@ import { AnimatedNumber } from "@/components/MotionPrimitives";
 import { PublicHeader } from "@/components/PublicHeader";
 import { PublicFooter } from "@/components/PublicFooter";
 import { AtmosphericBackdrop, getCityScene } from "@/components/AtmosphericBackdrop";
+import { ActivitySafetyStrip } from "@/components/ActivitySafetyStrip";
 
 const CITIES = ["Kolkata", "Delhi", "Mumbai"] as const;
 
@@ -1027,30 +1028,39 @@ export function LandingClient({ initialSummary = null }: { initialSummary?: Land
 
         {/* ── Right Now in {city} Decision Strip ─────────────────────── */}
         {(activeAvg !== null || topWard || stationRange) && (
-          <section className="max-w-[1240px] mx-auto px-4 sm:px-8 py-4">
-            <div className={`${smokedCardClass} p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4`}>
-              <div className="space-y-1 max-w-2xl">
-                <h2 className="text-[16px] font-bold text-slate-900 dark:text-white">
-                  Right now in {activeCity}
-                </h2>
-                <p className="text-[14px] text-slate-700 dark:text-[#CBD5E1]">
-                  {stationRange
-                    ? `${stationRange.count} active monitor${stationRange.count === 1 ? "" : "s"} (AQI ${stationRange.min}–${stationRange.max} across ${activeWards.length} areas)`
-                    : adviceText}
-                  {activeSummary?.cleanest_window
-                    ? ` · Best 24h window near +${activeSummary.cleanest_window.horizon_hours}h (AQI ${activeSummary.cleanest_window.avg_aqi}).`
-                    : ""}
-                </p>
+          <section className="max-w-[1240px] mx-auto px-4 sm:px-8 py-4 space-y-4">
+            <div className={`${smokedCardClass} p-5 sm:p-6 space-y-5`}>
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div className="space-y-1 max-w-2xl">
+                  <h2 className="text-[16px] font-bold text-slate-900 dark:text-white">
+                    Right now in {activeCity}
+                  </h2>
+                  <p className="text-[14px] text-slate-700 dark:text-[#CBD5E1]">
+                    {stationRange
+                      ? `${stationRange.count} active monitor${stationRange.count === 1 ? "" : "s"} (AQI ${stationRange.min}–${stationRange.max} across ${activeWards.length} areas)`
+                      : adviceText}
+                    {activeSummary?.cleanest_window
+                      ? ` · Best 24h window near +${activeSummary.cleanest_window.horizon_hours}h (AQI ${activeSummary.cleanest_window.avg_aqi}).`
+                      : ""}
+                  </p>
+                </div>
+                {topWard && (
+                  <Link
+                    href={`/dashboard?city=${encodeURIComponent(activeCity)}&ward_id=${topWard.ward_id}`}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-slate-900/12 dark:border-white/18 bg-white/80 dark:bg-white/[0.08] text-[13px] font-semibold text-slate-900 dark:text-white hover:bg-white dark:hover:bg-white/15 transition-colors shrink-0"
+                  >
+                    <span>Open peak ward: {topWard.ward_name}</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </Link>
+                )}
               </div>
-              {topWard && (
-                <Link
-                  href={`/dashboard?city=${encodeURIComponent(activeCity)}&ward_id=${topWard.ward_id}`}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full border border-slate-900/12 dark:border-white/18 bg-white/80 dark:bg-white/[0.08] text-[13px] font-semibold text-slate-900 dark:text-white hover:bg-white dark:hover:bg-white/15 transition-colors shrink-0"
-                >
-                  <span>Open peak ward: {topWard.ward_name}</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
-              )}
+
+              <ActivitySafetyStrip
+                aqi={activeAvg}
+                locationLabel={activeCity}
+                dominantPollutant={activeSummary?.dominant_pollutant}
+                cleanestWindow={activeSummary?.cleanest_window}
+              />
             </div>
           </section>
         )}
