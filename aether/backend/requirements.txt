@@ -1,6 +1,6 @@
 fastapi==0.168.0
 python-multipart==0.0.34
-uvicorn[standard]==0.30.1
+uvicorn[standard]==0.56.0
 sqlalchemy==2.0.30
 alembic==1.13.1
 python-dotenv==1.2.4
